@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
-import { Check, RotateCw, Shirt, Sparkles, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, RotateCw, Shirt, Sparkles, User, X } from 'lucide-react';
+import { ASPIRATIONS_DATA, TRAIT_LIST } from '../data/traitsAndAspirations';
 import { useGameStore } from '../store/gameStore';
-import type { HairStyle, SimAppearance } from '../types/game';
+import type { HairStyle, SimAppearance, TraitId } from '../types/game';
+import { ActionIcon } from './ActionIcon';
 
-type WardrobeTab = 'hair' | 'outfits';
+type WardrobeTab = 'hair' | 'outfits' | 'identity';
 
 const HAIR_STYLES: Array<{ id: HairStyle; label: string; tag: string }> = [
   { id: 'bun', label: 'Top Bun', tag: 'Updo' },
@@ -151,20 +153,56 @@ export function WardrobePanel() {
   const wardrobeOpen = useGameStore((s) => s.wardrobeOpen);
   const sim = useGameStore((s) => s.sim);
   const updateSimAppearance = useGameStore((s) => s.updateSimAppearance);
+  const updateSimIdentity = useGameStore((s) => s.updateSimIdentity);
   const closeWardrobe = useGameStore((s) => s.closeWardrobe);
 
   const [tab, setTab] = useState<WardrobeTab>('hair');
+  const [draftName, setDraftName] = useState(sim.name);
+  const [draftTraits, setDraftTraits] = useState<TraitId[]>(sim.traits);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (wardrobeOpen && !wasOpenRef.current) {
+      setDraftName(sim.name);
+      setDraftTraits(sim.traits);
+    }
+    wasOpenRef.current = wardrobeOpen;
+  }, [wardrobeOpen, sim.name, sim.traits]);
+
+  const handleCloseSave = () => {
+    updateSimIdentity({
+      name: draftName.trim() || sim.name,
+      traits: draftTraits.length === 3 ? draftTraits : sim.traits,
+    });
+    closeWardrobe(true);
+  };
+
+  const closeSaveRef = useRef(handleCloseSave);
+  closeSaveRef.current = handleCloseSave;
+
+  const handleToggleTrait = (traitId: TraitId) => {
+    if (draftTraits.includes(traitId)) {
+      setDraftTraits(draftTraits.filter((id) => id !== traitId));
+      return;
+    }
+    const next =
+      draftTraits.length < 3 ? [...draftTraits, traitId] : [...draftTraits.slice(1), traitId];
+    setDraftTraits(next);
+    if (next.length === 3) {
+      updateSimIdentity({ traits: next });
+    }
+  };
 
   useEffect(() => {
     if (!wardrobeOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        closeWardrobe(true);
+        closeSaveRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [wardrobeOpen, closeWardrobe]);
+  }, [wardrobeOpen]);
 
   if (!wardrobeOpen) return null;
 
@@ -184,14 +222,14 @@ export function WardrobePanel() {
       >
         <div className="wardrobe-header">
           <div>
-            <span className="wardrobe-eyebrow">Wardrobe Studio</span>
+            <span className="wardrobe-eyebrow">Wardrobe &amp; CAS Studio</span>
             <h2 className="wardrobe-title">Style {sim.name}</h2>
           </div>
           <button
             id="btn-wardrobe-close"
             type="button"
             className="queue-cancel-btn"
-            onClick={() => closeWardrobe(true)}
+            onClick={handleCloseSave}
             aria-label="Close Wardrobe"
           >
             <X size={16} />
@@ -221,10 +259,21 @@ export function WardrobePanel() {
             <Shirt size={14} />
             <span>Outfits</span>
           </button>
+          <button
+            id="tab-wardrobe-identity"
+            type="button"
+            role="tab"
+            aria-selected={tab === 'identity'}
+            className={`wardrobe-tab ${tab === 'identity' ? 'active' : ''}`}
+            onClick={() => setTab('identity')}
+          >
+            <User size={14} />
+            <span>Identity</span>
+          </button>
         </div>
 
         <div className="wardrobe-body">
-          {tab === 'hair' ? (
+          {tab === 'hair' && (
             <>
               <section className="wardrobe-section">
                 <h3 className="wardrobe-label">Hairstyle</h3>
@@ -301,7 +350,9 @@ export function WardrobePanel() {
                 </div>
               </section>
             </>
-          ) : (
+          )}
+
+          {tab === 'outfits' && (
             <>
               <section className="wardrobe-section">
                 <h3 className="wardrobe-label">Curated Looks</h3>
@@ -384,6 +435,107 @@ export function WardrobePanel() {
               </section>
             </>
           )}
+
+          {tab === 'identity' && (
+            <>
+              <section className="wardrobe-section">
+                <h3 className="wardrobe-label">Sim Name</h3>
+                <div className="identity-name-row">
+                  <input
+                    id="input-sim-name"
+                    type="text"
+                    className="identity-name-input"
+                    value={draftName}
+                    maxLength={24}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    onBlur={() => {
+                      if (draftName.trim()) {
+                        updateSimIdentity({ name: draftName.trim() });
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && draftName.trim()) {
+                        updateSimIdentity({ name: draftName.trim() });
+                      }
+                    }}
+                    aria-label="Sim Name"
+                  />
+                </div>
+              </section>
+
+              <section className="wardrobe-section">
+                <h3 className="wardrobe-label">
+                  Personality Traits ({draftTraits.length}/3)
+                </h3>
+                <div className="identity-trait-grid">
+                  {TRAIT_LIST.map((trait) => {
+                    const selected = draftTraits.includes(trait.id);
+                    return (
+                      <button
+                        key={trait.id}
+                        id={`btn-trait-${trait.id}`}
+                        type="button"
+                        className={`identity-trait-card ${selected ? 'active' : ''}`}
+                        style={
+                          selected
+                            ? {
+                                borderColor: trait.accentColor,
+                                background: `${trait.accentColor}16`,
+                              }
+                            : undefined
+                        }
+                        onClick={() => handleToggleTrait(trait.id)}
+                        title={trait.summary}
+                      >
+                        <div className="identity-trait-top">
+                          <span
+                            className="identity-trait-icon"
+                            style={{ color: trait.accentColor }}
+                          >
+                            <ActionIcon name={trait.icon} size={13} />
+                          </span>
+                          <span className="identity-trait-name">{trait.label}</span>
+                        </div>
+                        <span className="identity-trait-sum">{trait.summary}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="wardrobe-section">
+                <h3 className="wardrobe-label">Lifetime Aspiration</h3>
+                <div className="identity-asp-list">
+                  {ASPIRATIONS_DATA.map((asp) => {
+                    const active = sim.aspiration.activeId === asp.id;
+                    return (
+                      <button
+                        key={asp.id}
+                        id={`btn-wardrobe-asp-${asp.id}`}
+                        type="button"
+                        className={`identity-asp-card ${active ? 'active' : ''}`}
+                        style={active ? { borderColor: asp.accentColor } : undefined}
+                        onClick={() => updateSimIdentity({ aspirationId: asp.id })}
+                      >
+                        <span
+                          className="identity-asp-ico"
+                          style={{ background: `${asp.accentColor}22`, color: asp.accentColor }}
+                        >
+                          <ActionIcon name={asp.icon} size={13} />
+                        </span>
+                        <div className="identity-asp-copy">
+                          <div className="identity-asp-name">{asp.name}</div>
+                          <div className="identity-asp-tag">
+                            Reward: {asp.bonusTraitLabel}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            </>
+          )}
         </div>
 
         <div className="wardrobe-footer">
@@ -391,7 +543,7 @@ export function WardrobePanel() {
             id="btn-wardrobe-save"
             type="button"
             className="wardrobe-done-btn"
-            onClick={() => closeWardrobe(true)}
+            onClick={handleCloseSave}
           >
             <Check size={16} />
             <span>Done &amp; Save Look</span>

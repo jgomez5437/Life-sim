@@ -1,12 +1,15 @@
 import { CATALOG_BY_ID, SELF_INTERACTIONS } from '../data/catalog';
+import { TRAITS_DATA } from '../data/traitsAndAspirations';
 import type {
   AnimationPose,
   EmotionType,
   HouseholdBillsState,
   NeedKey,
   PlacedObject,
+  RewardTraitId,
   SimNeeds,
   SimState,
+  TraitId,
   WallSegment,
 } from '../types/game';
 import { getBestInteractionSlot } from './grid';
@@ -40,18 +43,73 @@ export function clampNeed(value: number): number {
   return Math.max(0, Math.min(100, value));
 }
 
+export interface NeedDecayModifiers {
+  traits?: TraitId[];
+  rewardTraits?: RewardTraitId[];
+  fitnessLevel?: number;
+}
+
 export function decayNeeds(
   needs: SimNeeds,
   simMinutes: number,
   pose: AnimationPose,
+  modifiers?: NeedDecayModifiers,
 ): SimNeeds {
+  let hungerMult = 1;
+  let energyMult = 1;
+  let bladderMult = 1;
+  let hygieneMult = 1;
+  let funMult = 1;
+  let socialMult = 1;
+
+  if (modifiers?.traits) {
+    for (const tr of modifiers.traits) {
+      const def = TRAITS_DATA[tr];
+      if (!def) continue;
+      if (def.funDecayMult) funMult *= def.funDecayMult;
+      if (def.socialDecayMult) socialMult *= def.socialDecayMult;
+      if (def.hygieneDecayMult) hygieneMult *= def.hygieneDecayMult;
+    }
+  }
+  if (modifiers?.rewardTraits) {
+    if (modifiers.rewardTraits.includes('steel_bladder')) bladderMult *= 0.4;
+    if (modifiers.rewardTraits.includes('hardly_hungry')) hungerMult *= 0.55;
+  }
+  if ((modifiers?.fitnessLevel ?? 0) >= 5) {
+    energyMult *= 0.82;
+  }
+
   return {
-    hunger: clampNeed(needs.hunger - NEED_DECAY_PER_MINUTE.hunger * simMinutes * (pose === 'eat' ? 0.15 : pose === 'sleep' ? 0.45 : 1)),
-    energy: clampNeed(needs.energy - NEED_DECAY_PER_MINUTE.energy * simMinutes * (pose === 'sleep' ? 0 : pose === 'sit' ? 0.4 : 1)),
-    bladder: clampNeed(needs.bladder - NEED_DECAY_PER_MINUTE.bladder * simMinutes * (pose === 'sleep' ? 0.4 : 1)),
-    hygiene: clampNeed(needs.hygiene - NEED_DECAY_PER_MINUTE.hygiene * simMinutes * (pose === 'wash' ? 0 : 1)),
-    fun: clampNeed(needs.fun - NEED_DECAY_PER_MINUTE.fun * simMinutes * (pose === 'sleep' ? 0.2 : 1)),
-    social: clampNeed(needs.social - NEED_DECAY_PER_MINUTE.social * simMinutes * (pose === 'sleep' ? 0.25 : 1)),
+    hunger: clampNeed(
+      needs.hunger -
+        NEED_DECAY_PER_MINUTE.hunger *
+          simMinutes *
+          hungerMult *
+          (pose === 'eat' ? 0.15 : pose === 'sleep' ? 0.45 : 1),
+    ),
+    energy: clampNeed(
+      needs.energy -
+        NEED_DECAY_PER_MINUTE.energy *
+          simMinutes *
+          energyMult *
+          (pose === 'sleep' ? 0 : pose === 'sit' ? 0.4 : 1),
+    ),
+    bladder: clampNeed(
+      needs.bladder -
+        NEED_DECAY_PER_MINUTE.bladder * simMinutes * bladderMult * (pose === 'sleep' ? 0.4 : 1),
+    ),
+    hygiene: clampNeed(
+      needs.hygiene -
+        NEED_DECAY_PER_MINUTE.hygiene * simMinutes * hygieneMult * (pose === 'wash' ? 0 : 1),
+    ),
+    fun: clampNeed(
+      needs.fun -
+        NEED_DECAY_PER_MINUTE.fun * simMinutes * funMult * (pose === 'sleep' ? 0.2 : 1),
+    ),
+    social: clampNeed(
+      needs.social -
+        NEED_DECAY_PER_MINUTE.social * simMinutes * socialMult * (pose === 'sleep' ? 0.25 : 1),
+    ),
   };
 }
 
@@ -111,6 +169,10 @@ export const EMOTION_META: Record<
   happy: { label: 'Happy', color: '#1ea866', bgTint: 'rgba(30, 168, 102, 0.16)' },
   inspired: { label: 'Inspired', color: '#1b9aaa', bgTint: 'rgba(27, 154, 170, 0.16)' },
   energized: { label: 'Energized', color: '#39b54a', bgTint: 'rgba(57, 181, 74, 0.18)' },
+  focused: { label: 'Focused', color: '#4c6ef5', bgTint: 'rgba(76, 110, 245, 0.16)' },
+  playful: { label: 'Playful', color: '#d63384', bgTint: 'rgba(214, 51, 132, 0.16)' },
+  confident: { label: 'Confident', color: '#228be6', bgTint: 'rgba(34, 139, 230, 0.16)' },
+  flirty: { label: 'Flirty', color: '#e64980', bgTint: 'rgba(230, 73, 128, 0.16)' },
   fine: { label: 'Fine', color: '#5c859e', bgTint: 'rgba(92, 133, 158, 0.14)' },
   uncomfortable: { label: 'Uncomfortable', color: '#e67e22', bgTint: 'rgba(230, 126, 34, 0.18)' },
   tense: { label: 'Tense', color: '#d9534f', bgTint: 'rgba(217, 83, 79, 0.18)' },
@@ -130,6 +192,10 @@ export function getPlumbobColor(needs: SimNeeds, emotion: EmotionType): string {
   if (minNeed < 45) return '#f39c12';
   if (emotion === 'inspired') return '#22b8cf';
   if (emotion === 'energized') return '#40c057';
+  if (emotion === 'focused') return '#5c7cfa';
+  if (emotion === 'playful') return '#e64980';
+  if (emotion === 'confident') return '#339af0';
+  if (emotion === 'flirty') return '#f06595';
   return '#26c478';
 }
 
@@ -202,6 +268,16 @@ export function pickAutonomousAction(
 
     for (const interaction of item.interactions) {
       if (interaction.opensWardrobe) continue;
+      if (
+        interaction.minSkillLevel &&
+        interaction.skillId &&
+        (sim.skills?.[interaction.skillId]?.level ?? 0) < interaction.minSkillLevel
+      ) {
+        continue;
+      }
+      if (interaction.requiredEmotion && sim.emotion !== interaction.requiredEmotion) {
+        continue;
+      }
       const cost = interaction.cost ?? 0;
       if (cost > funds) continue;
       if (targetNeed && (interaction.needDeltas[targetNeed] ?? 0) <= 0) continue;
@@ -220,6 +296,16 @@ export function pickAutonomousAction(
 
   // Evaluate self/phone interactions
   for (const interaction of SELF_INTERACTIONS) {
+    if (
+      interaction.minSkillLevel &&
+      interaction.skillId &&
+      (sim.skills?.[interaction.skillId]?.level ?? 0) < interaction.minSkillLevel
+    ) {
+      continue;
+    }
+    if (interaction.requiredEmotion && sim.emotion !== interaction.requiredEmotion) {
+      continue;
+    }
     const cost = interaction.cost ?? 0;
     if (cost > funds) continue;
     if (targetNeed && (interaction.needDeltas[targetNeed] ?? 0) <= 0) continue;

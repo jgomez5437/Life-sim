@@ -2,21 +2,26 @@ import {
   Apple,
   Award,
   BookOpen,
+  Brain,
   Briefcase,
   Camera,
   Code2,
   Coffee,
   Droplets,
+  Dumbbell,
   Flame,
+  FlaskConical,
   Footprints,
   Gamepad2,
   Heart,
   Home,
+  Laptop,
   Leaf,
   Mail,
   MessageCircle,
   Moon,
   Music,
+  Paintbrush,
   Palette,
   PenTool,
   Phone,
@@ -26,8 +31,10 @@ import {
   Smile,
   Sofa,
   Sparkles,
+  Star,
   Sun,
   Trash2,
+  Trophy,
   Truck,
   Tv,
   Users,
@@ -94,6 +101,20 @@ export function ActionIcon({ name, size = 15 }: { name: string; size?: number })
       return <Code2 size={size} />;
     case 'palette':
       return <Palette size={size} />;
+    case 'brush':
+      return <Paintbrush size={size} />;
+    case 'dumbbell':
+      return <Dumbbell size={size} />;
+    case 'laptop':
+      return <Laptop size={size} />;
+    case 'brain':
+      return <Brain size={size} />;
+    case 'star':
+      return <Star size={size} />;
+    case 'flask':
+      return <FlaskConical size={size} />;
+    case 'trophy':
+      return <Trophy size={size} />;
     case 'heart':
       return <Heart size={size} />;
     case 'home':

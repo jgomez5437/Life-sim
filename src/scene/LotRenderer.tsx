@@ -17,6 +17,7 @@ import {
   getHouseCenterWorld,
   getNeighborHouseContainingTile,
 } from '../data/neighborhood';
+import { SKILLS_META } from '../data/skillsData';
 import { LOT_SIZE, STARTER_ROOMS } from '../data/starterLot';
 import {
   getObjectWorldCenter,
@@ -31,10 +32,12 @@ import {
   isObjectBlockedByUtility,
 } from '../engine/household';
 import { simRuntime } from '../engine/simRuntime';
+import { EMOTION_META } from '../engine/simulation';
 import { useGameStore } from '../store/gameStore';
 import type {
   HouseholdMess,
   NeighborHouseDef,
+  PieMenuTarget,
   PlacedObject,
   RoomDef,
   WallSegment,
@@ -981,7 +984,13 @@ function PlacedFurnitureItem({
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (shouldIgnoreTap()) return;
-    if (item.walkable && useGameStore.getState().mode === 'live') return;
+    if (
+      item.walkable &&
+      item.interactions.length === 0 &&
+      useGameStore.getState().mode === 'live'
+    ) {
+      return;
+    }
     e.stopPropagation();
     onSelectObject(obj, new THREE.Vector3(center.x, 1.1, center.z), e.point);
   };
@@ -997,6 +1006,7 @@ function PlacedFurnitureItem({
         isActive={isActive && !isBroken && !powerOff}
         isNight={isNight}
         powerOff={powerOff}
+        canvasArt={obj.canvasArt}
       />
       <ObjectStatusEffects
         isDirty={isDirty}
@@ -1026,6 +1036,8 @@ export function LotRenderer() {
   const handiness = useGameStore((s) => s.handiness);
   const messes = useGameStore((s) => s.messes);
   const activeObjectId = useGameStore((s) => s.sim.activeObjectId);
+  const simSkills = useGameStore((s) => s.sim.skills);
+  const simEmotion = useGameStore((s) => s.sim.emotion);
   const pieMenuObjectId = useGameStore((s) => s.pieMenu?.objectId);
   const buildSelection = useGameStore((s) => s.buildSelection);
   const funds = useGameStore((s) => s.funds);
@@ -1203,14 +1215,7 @@ export function LotRenderer() {
     const cleanliness = obj.cleanliness ?? 100;
     const utilCheck = isHomeObj ? isObjectBlockedByUtility(obj, bills) : { blocked: false };
 
-    const options: Array<{
-      id: string;
-      label: string;
-      icon: string;
-      cost?: number;
-      disabled?: boolean;
-      reason?: string;
-    }> = [];
+    const options: PieMenuTarget['options'] = [];
 
     if (isBroken) {
       options.push({
@@ -1227,7 +1232,43 @@ export function LotRenderer() {
         reason: funds < REPAIR_TECH_COST ? `Needs §${REPAIR_TECH_COST}` : undefined,
       });
     } else {
+      if (isHomeObj && obj.canvasArt) {
+        const qualLabel =
+          obj.canvasArt.quality.charAt(0).toUpperCase() + obj.canvasArt.quality.slice(1);
+        options.push({
+          id: `sell_painting:${obj.instanceId}`,
+          label: `Sell "${obj.canvasArt.title}"`,
+          icon: 'star',
+          cost: -obj.canvasArt.value,
+          reason: `${qualLabel} · +§${obj.canvasArt.value}`,
+          emotionBadge: 'inspired',
+        });
+      }
+
+      let showedLockedPreview = false;
       for (const inter of item.interactions) {
+        if (inter.requiredEmotion && simEmotion !== inter.requiredEmotion) {
+          continue;
+        }
+        if (inter.minSkillLevel && inter.skillId) {
+          const curLv = simSkills[inter.skillId]?.level ?? 0;
+          if (curLv < inter.minSkillLevel) {
+            if (showedLockedPreview) continue;
+            showedLockedPreview = true;
+            const skillName = SKILLS_META[inter.skillId]?.label ?? inter.skillId;
+            options.push({
+              id: inter.id,
+              label: inter.label,
+              icon: inter.icon,
+              cost: inter.cost,
+              disabled: true,
+              reason: `Needs ${skillName} Lv ${inter.minSkillLevel}`,
+              skillBadge: `Lv ${inter.minSkillLevel}`,
+              emotionBadge: inter.requiredEmotion,
+            });
+            continue;
+          }
+        }
         const cantAfford = (inter.cost ?? 0) > funds;
         options.push({
           id: inter.id,
@@ -1235,11 +1276,15 @@ export function LotRenderer() {
           icon: inter.icon,
           cost: inter.cost,
           disabled: utilCheck.blocked || cantAfford,
+          emotionBadge: inter.requiredEmotion,
+          skillBadge: inter.minSkillLevel ? `Lv ${inter.minSkillLevel}` : undefined,
           reason: utilCheck.blocked
             ? utilCheck.reason
             : cantAfford
               ? `Needs §${inter.cost}`
-              : undefined,
+              : inter.requiredEmotion
+                ? `${EMOTION_META[inter.requiredEmotion].label} Special`
+                : undefined,
         });
       }
 
@@ -1253,8 +1298,7 @@ export function LotRenderer() {
 
       if (isHomeObj) {
         const availUpgrades = getAvailableUpgradesForObject(obj, handiness, funds);
-        // Surface up to 2 next upgrades so the radial pie stays sleek & readable
-        const slotsLeft = Math.max(0, 6 - options.length);
+        const slotsLeft = Math.max(0, 8 - options.length);
         for (const u of availUpgrades.slice(0, Math.min(2, slotsLeft))) {
           const disabled = u.lockedBySkill || (!u.canAffordWithParts && !u.canAffordWithFunds);
           options.push({
@@ -1271,7 +1315,8 @@ export function LotRenderer() {
       }
     }
 
-    if (options.length === 0) {
+    const cappedOptions = options.slice(0, 8);
+    if (cappedOptions.length === 0) {
       closePieMenu();
       return;
     }
@@ -1283,11 +1328,13 @@ export function LotRenderer() {
         ? 'Broken • Repair or call Repair Tech'
         : utilCheck.blocked
           ? utilCheck.reason
-          : cleanliness < 40
-            ? 'Grimy • Needs Scrubbing'
-            : upgradeCount > 0
-              ? `Upgraded (${upgradeCount}) • ${cleanliness}% Clean`
-              : item.description;
+          : obj.canvasArt
+            ? `Finished ${obj.canvasArt.quality}: "${obj.canvasArt.title}" (§${obj.canvasArt.value})`
+            : cleanliness < 40
+              ? 'Grimy • Needs Scrubbing'
+              : upgradeCount > 0
+                ? `Upgraded (${upgradeCount}) • ${cleanliness}% Clean`
+                : item.description;
 
     openPieMenu({
       kind: 'object',
@@ -1298,7 +1345,7 @@ export function LotRenderer() {
       worldPos: [worldPos.x, worldPos.y, worldPos.z],
       objectId: obj.instanceId,
       tile: { x: obj.tileX, z: obj.tileZ },
-      options,
+      options: cappedOptions,
     });
   };
 

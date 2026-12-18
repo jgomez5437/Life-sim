@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { CatalogItem } from '../../types/game';
+import type { CanvasArtData, CatalogItem } from '../../types/game';
 
 interface ProceduralFurnitureProps {
   item: CatalogItem;
@@ -10,6 +10,7 @@ interface ProceduralFurnitureProps {
   isNight?: boolean;
   powerOff?: boolean;
   ghostState?: 'valid' | 'invalid';
+  canvasArt?: CanvasArtData | null;
 }
 
 function GroundShadowPad({ w, d }: { w: number; d: number }) {
@@ -27,6 +28,7 @@ export function ProceduralFurniture({
   isNight = false,
   powerOff = false,
   ghostState,
+  canvasArt,
 }: ProceduralFurnitureProps) {
   const screenRef = useRef<THREE.MeshStandardMaterial>(null);
   const effectRef = useRef<THREE.Group>(null);
@@ -819,6 +821,263 @@ export function ProceduralFurniture({
               distance={6.8}
               decay={2}
             />
+          )}
+        </group>
+      );
+
+    case 'easel': {
+      const palette = canvasArt?.palette;
+      const isMasterpiece = canvasArt?.quality === 'masterpiece';
+      return (
+        <group>
+          {!ghostState && <GroundShadowPad w={0.78} d={0.78} />}
+          {/* Front A-frame beechwood tripod legs */}
+          <mesh position={[-0.22, 0.78, 0.14]} rotation={[-0.14, 0, -0.14]} castShadow={castShadow}>
+            <boxGeometry args={[0.055, 1.62, 0.055]} />
+            {mat(item.primaryColor, 0.7)}
+          </mesh>
+          <mesh position={[0.22, 0.78, 0.14]} rotation={[-0.14, 0, 0.14]} castShadow={castShadow}>
+            <boxGeometry args={[0.055, 1.62, 0.055]} />
+            {mat(item.primaryColor, 0.7)}
+          </mesh>
+          {/* Rear support leg */}
+          <mesh position={[0, 0.74, -0.22]} rotation={[0.28, 0, 0]} castShadow={castShadow}>
+            <boxGeometry args={[0.055, 1.54, 0.055]} />
+            {mat('#a97c50', 0.72)}
+          </mesh>
+          {/* Center vertical mast */}
+          <mesh position={[0, 1.05, 0.06]} rotation={[-0.14, 0, 0]} castShadow={castShadow}>
+            <boxGeometry args={[0.065, 1.32, 0.05]} />
+            {mat('#b38458', 0.7)}
+          </mesh>
+          {/* Canvas shelf ledge & palette */}
+          <RoundedBox args={[0.78, 0.05, 0.14]} radius={0.012} position={[0, 0.75, 0.18]} castShadow={castShadow}>
+            {mat(item.primaryColor, 0.65)}
+          </RoundedBox>
+          <mesh position={[-0.24, 0.8, 0.21]} castShadow={castShadow}>
+            <cylinderGeometry args={[0.04, 0.032, 0.065, 10]} />
+            {mat('#4ca49b', 0.4)}
+          </mesh>
+          <mesh position={[0.22, 0.79, 0.21]} rotation={[0.1, 0, 0]} castShadow={castShadow}>
+            <cylinderGeometry args={[0.07, 0.07, 0.015, 12]} />
+            {mat('#e8dbc4', 0.7)}
+          </mesh>
+
+          {/* Tilted canvas + artwork display */}
+          <group position={[0, 1.2, 0.09]} rotation={[-0.15, 0, 0]}>
+            {/* Backing / Gold masterpiece frame trim */}
+            <RoundedBox
+              args={[0.74, 0.84, 0.036]}
+              radius={0.01}
+              castShadow={castShadow}
+              receiveShadow={receiveShadow}
+            >
+              {isMasterpiece ? mat('#e3b53c', 0.26, 0.84) : mat('#7c5334', 0.65)}
+            </RoundedBox>
+            {palette ? (
+              <group position={[0, 0, 0.022]}>
+                {/* Layered painted composition */}
+                <mesh>
+                  <planeGeometry args={[0.66, 0.76]} />
+                  {mat(palette[0], 0.55)}
+                </mesh>
+                {/* Sun / abstract orb */}
+                <mesh position={[0.14, 0.16, 0.004]}>
+                  <circleGeometry args={[0.13, 20]} />
+                  {mat(palette[1], 0.45)}
+                </mesh>
+                {/* Horizon / lower coastal sweep */}
+                <mesh position={[0, -0.18, 0.003]}>
+                  <planeGeometry args={[0.66, 0.34]} />
+                  {mat(palette[2], 0.6)}
+                </mesh>
+                {/* Painterly diagonal highlight */}
+                <mesh position={[-0.12, -0.02, 0.005]} rotation={[0, 0, 0.38]}>
+                  <planeGeometry args={[0.38, 0.11]} />
+                  {mat(palette[1], 0.5)}
+                </mesh>
+              </group>
+            ) : (
+              <mesh position={[0, 0, 0.022]}>
+                <planeGeometry args={[0.66, 0.76]} />
+                {mat(item.secondaryColor, 0.9)}
+              </mesh>
+            )}
+          </group>
+        </group>
+      );
+    }
+
+    case 'desk':
+      return (
+        <group>
+          {!ghostState && <GroundShadowPad w={1.92} d={1.15} />}
+          {/* Oak desktop */}
+          <RoundedBox args={[1.82, 0.075, 0.74]} radius={0.018} position={[0, 0.73, -0.14]} castShadow={castShadow} receiveShadow={receiveShadow}>
+            {mat(item.primaryColor, 0.58)}
+          </RoundedBox>
+          {/* Side leg frames */}
+          {[
+            [-0.82, -0.44],
+            [0.82, -0.44],
+            [-0.82, 0.16],
+            [0.82, 0.16],
+          ].map(([lx, lz], idx) => (
+            <mesh key={idx} position={[lx, 0.36, lz]} castShadow={castShadow}>
+              <cylinderGeometry args={[0.032, 0.025, 0.72, 10]} />
+              {mat('#435361', 0.4, 0.6)}
+            </mesh>
+          ))}
+
+          {/* Coastal Laptop centered at Maya's seat position (x = -0.15) */}
+          <group position={[-0.15, 0.78, -0.16]}>
+            <RoundedBox args={[0.42, 0.024, 0.3]} radius={0.006} castShadow={castShadow}>
+              {mat(item.secondaryColor, 0.28, 0.7)}
+            </RoundedBox>
+            <mesh position={[0, 0.014, 0.04]}>
+              <boxGeometry args={[0.34, 0.006, 0.14]} />
+              {mat('#28333d', 0.6)}
+            </mesh>
+            <group position={[0, 0.15, -0.15]} rotation={[-0.28, 0, 0]}>
+              <RoundedBox args={[0.42, 0.28, 0.018]} radius={0.005} castShadow={castShadow}>
+                {mat('#b9c6d2', 0.28, 0.7)}
+              </RoundedBox>
+              <mesh position={[0, 0, 0.011]}>
+                <planeGeometry args={[0.37, 0.23]} />
+                {ghostColor ? (
+                  <meshStandardMaterial color={ghostColor} transparent opacity={0.58} />
+                ) : (
+                  <meshStandardMaterial
+                    ref={screenRef}
+                    color={powerOff ? '#11161b' : '#244b66'}
+                    emissive={powerOff ? '#000000' : isActive ? '#3db2ff' : '#18374d'}
+                    emissiveIntensity={powerOff ? 0 : isActive ? 0.9 : 0.24}
+                    roughness={0.22}
+                  />
+                )}
+              </mesh>
+            </group>
+          </group>
+
+          {/* Ceramic mug & stacked coastal notebook */}
+          <mesh position={[0.38, 0.815, -0.02]} castShadow={castShadow}>
+            <cylinderGeometry args={[0.042, 0.036, 0.095, 12]} />
+            {mat('#f2e6d5', 0.4)}
+          </mesh>
+          <RoundedBox args={[0.24, 0.03, 0.32]} radius={0.006} position={[0.64, 0.785, -0.18]} rotation={[0, 0.18, 0]} castShadow={castShadow}>
+            {mat('#4d8e94', 0.65)}
+          </RoundedBox>
+          <RoundedBox args={[0.22, 0.024, 0.28]} radius={0.006} position={[0.65, 0.812, -0.19]} rotation={[0, -0.1, 0]} castShadow={castShadow}>
+            {mat('#dda145', 0.65)}
+          </RoundedBox>
+
+          {/* Swivel Desk Chair aligned with Maya's sitting poseOffset [-0.15, 0.34, 0.42] */}
+          <group position={[-0.15, 0, 0.42]}>
+            <mesh position={[0, 0.04, 0]}>
+              <cylinderGeometry args={[0.22, 0.24, 0.03, 12]} />
+              {mat('#38444f', 0.45, 0.55)}
+            </mesh>
+            <mesh position={[0, 0.21, 0]}>
+              <cylinderGeometry args={[0.035, 0.035, 0.32, 10]} />
+              {mat('#38444f', 0.45, 0.55)}
+            </mesh>
+            <RoundedBox args={[0.48, 0.075, 0.46]} radius={0.024} position={[0, 0.38, 0]} castShadow={castShadow}>
+              {mat('#3e7b84', 0.78)}
+            </RoundedBox>
+            <RoundedBox args={[0.46, 0.44, 0.07]} radius={0.024} position={[0, 0.62, 0.21]} rotation={[0.08, 0, 0]} castShadow={castShadow}>
+              {mat('#3e7b84', 0.78)}
+            </RoundedBox>
+          </group>
+        </group>
+      );
+
+    case 'workout_mat':
+      return (
+        <group>
+          <RoundedBox args={[1.78, 0.034, 0.78]} radius={0.014} position={[0, 0.018, 0]} receiveShadow={receiveShadow}>
+            {mat(item.primaryColor, 0.88)}
+          </RoundedBox>
+          <mesh position={[0, 0.036, 0]} receiveShadow={receiveShadow}>
+            <boxGeometry args={[1.5, 0.004, 0.06]} />
+            {mat(item.secondaryColor, 0.85)}
+          </mesh>
+          {/* Rolled cork/linen towel */}
+          <mesh position={[-0.76, 0.065, 0.24]} rotation={[Math.PI / 2, 0, 0.12]} castShadow={castShadow}>
+            <cylinderGeometry args={[0.055, 0.055, 0.26, 12]} />
+            {mat(item.secondaryColor, 0.82)}
+          </mesh>
+          {/* Insulated water bottle */}
+          <mesh position={[0.78, 0.11, -0.24]} castShadow={castShadow}>
+            <cylinderGeometry args={[0.04, 0.042, 0.18, 12]} />
+            {mat('#8fc6d4', 0.25, 0.65)}
+          </mesh>
+          {isActive && !ghostState && (
+            <group ref={effectRef} position={[0, 0.045, 0]}>
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry args={[0.42, 0.48, 28]} />
+                <meshBasicMaterial color="#42d68a" transparent opacity={0.5} side={THREE.DoubleSide} />
+              </mesh>
+            </group>
+          )}
+        </group>
+      );
+
+    case 'guitar':
+      return (
+        <group>
+          {!ghostState && <GroundShadowPad w={0.62} d={0.62} />}
+          {/* Compact folding A-frame metal stand */}
+          <mesh position={[-0.14, 0.22, -0.04]} rotation={[0.2, 0, -0.15]} castShadow={castShadow}>
+            <cylinderGeometry args={[0.015, 0.015, 0.46, 8]} />
+            {mat('#36414a', 0.38, 0.72)}
+          </mesh>
+          <mesh position={[0.14, 0.22, -0.04]} rotation={[0.2, 0, 0.15]} castShadow={castShadow}>
+            <cylinderGeometry args={[0.015, 0.015, 0.46, 8]} />
+            {mat('#36414a', 0.38, 0.72)}
+          </mesh>
+          <mesh position={[0, 0.08, 0.1]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.016, 0.016, 0.34, 8]} />
+            {mat('#36414a', 0.38, 0.72)}
+          </mesh>
+
+          {/* Acoustic spruce guitar resting upright */}
+          <group position={[0, 0.42, 0.02]} rotation={[-0.16, 0, 0]}>
+            {/* Lower & upper bouts */}
+            <mesh position={[0, -0.08, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow={castShadow}>
+              <cylinderGeometry args={[0.2, 0.2, 0.095, 18]} />
+              {mat(item.primaryColor, 0.48)}
+            </mesh>
+            <mesh position={[0, 0.12, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow={castShadow}>
+              <cylinderGeometry args={[0.145, 0.145, 0.095, 18]} />
+              {mat(item.primaryColor, 0.48)}
+            </mesh>
+            {/* Soundhole & bridge */}
+            <mesh position={[0, 0.06, 0.05]}>
+              <circleGeometry args={[0.055, 16]} />
+              {mat('#241710', 0.85)}
+            </mesh>
+            <mesh position={[0, -0.1, 0.052]}>
+              <boxGeometry args={[0.13, 0.032, 0.012]} />
+              {mat(item.secondaryColor, 0.6)}
+            </mesh>
+            {/* Neck, fretboard & headstock */}
+            <mesh position={[0, 0.43, 0.018]} castShadow={castShadow}>
+              <boxGeometry args={[0.062, 0.48, 0.028]} />
+              {mat(item.secondaryColor, 0.55)}
+            </mesh>
+            <mesh position={[0, 0.71, 0.02]} castShadow={castShadow}>
+              <boxGeometry args={[0.092, 0.12, 0.026]} />
+              {mat('#402718', 0.5)}
+            </mesh>
+          </group>
+
+          {isActive && !ghostState && (
+            <group ref={effectRef} position={[0, 0.08, 0]}>
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry args={[0.34, 0.41, 24]} />
+                <meshBasicMaterial color="#f0a24b" transparent opacity={0.55} side={THREE.DoubleSide} />
+              </mesh>
+            </group>
           )}
         </group>
       );

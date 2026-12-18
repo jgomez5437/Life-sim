@@ -1,10 +1,12 @@
-import { RotateCcw, Sparkles, X } from 'lucide-react';
+import { RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const resetStarterLot = useGameStore((s) => s.resetStarterLot);
   const graphicsQuality = useGameStore((s) => s.graphicsQuality);
   const setGraphicsQuality = useGameStore((s) => s.setGraphicsQuality);
+  const soundEnabled = useGameStore((s) => s.soundEnabled);
+  const setSoundEnabled = useGameStore((s) => s.setSoundEnabled);
 
   const handleReset = () => {
     resetStarterLot();
@@ -56,41 +58,58 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
+        <div className="settings-section">
+          <div className="settings-section-head">
+            {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+            <span>Audio &amp; Feedback</span>
+          </div>
+          <button
+            id="btn-toggle-sound"
+            type="button"
+            className={`quality-option ${soundEnabled ? 'active' : ''}`}
+            style={{
+              width: '100%',
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+            onClick={() => setSoundEnabled(!soundEnabled)}
+          >
+            <span className="quality-name">Sound Effects</span>
+            <span className="quality-desc">
+              {soundEnabled ? 'On · Gentle UI & milestone chimes' : 'Muted'}
+            </span>
+          </button>
+        </div>
+
         <ul className="guide-list">
           <li>
-            <strong>Style Maya In-World:</strong> Tap the Bedroom Dresser, Brass Arch Mirror, or
-            Bathroom Vanity to open the 3D Wardrobe Studio and change hair, eyes &amp; outfits.
+            <strong>Emotions &amp; Moodlets:</strong> Stack positive and negative Moodlets!
+            Happy boosts targeted emotions (<em>Very Inspired</em>, <em>Very Focused</em>) for
+            faster skill learning and special Pie Menu actions. Tap any Moodlet chip to inspect.
           </li>
           <li>
-            <strong>Pan Camera:</strong> Drag with 1 finger (or left-click drag on desktop).
+            <strong>7 Skills &amp; Hobbies:</strong> Practice Cooking, Painting (Artist Easel),
+            Writing &amp; Programming (Coastal Desk), Fitness (Yoga Mat), Charisma (Guitar &amp;
+            Socials), and Handiness (Lv 1–10). Finished canvases display in 3D and sell for
+            Simoleons; published books &amp; apps pay 7-day 10:00 AM royalties!
           </li>
           <li>
-            <strong>Zoom &amp; Orbit:</strong> Pinch and twist with 2 fingers (or scroll wheel &amp;
-            right-drag on desktop).
+            <strong>Wants, Aspirations &amp; Rewards:</strong> Open the bottom-right Simology
+            drawer for Wants, 5 multi-stage Aspirations, and the Rewards Store (spend SP on
+            Mood Potions &amp; permanent Reward Traits).
           </li>
           <li>
-            <strong>Live Mode:</strong> Tap any furniture, floor tile, or Maya to open the Sims
-            Radial Pie Menu. Tap any Need bar to auto-solve it!
+            <strong>Style &amp; Identity Studio:</strong> Tap the Bedroom Dresser or Mirror to
+            customize Maya’s hairstyle, outfits, name, 3 Personality Traits, and Aspiration.
           </li>
           <li>
-            <strong>Neighborhood &amp; Neighbors:</strong> Pan across Sunnyside Lane to visit 3
-            neighbor houses! Tap a roof or front door to <em>Knock on Door</em>, be invited inside,
-            and chat face-to-face with Leo, Nora, Priya, Marcus &amp; Camille.
+            <strong>Camera &amp; Controls:</strong> Drag with 1 finger to pan, pinch/twist to
+            zoom &amp; orbit, and tap any furniture, neighbor house, or Maya to act!
           </li>
           <li>
-            <strong>Smartphone &amp; Careers:</strong> Tap the Phone button beside Maya’s portrait
-            to invite neighbors over, visit their homes, check Social Bunny, apply for 5 careers,
-            work from home, order Zoomers delivery, or swap phone cases.
-          </li>
-          <li>
-            <strong>Bills, Messes &amp; Upgrades:</strong> Weekly bills arrive Mondays at 8 AM
-            (pay at your Mailbox or Phone before Power/Water shut off). Scrub grime, mop puddles,
-            repair broken items to level Handiness (Lv 1–5) &amp; install permanent upgrades, or
-            call a Repair Tech / Maid!
-          </li>
-          <li>
-            <strong>Build &amp; Buy:</strong> Pick items from the bottom dock or tap existing
-            furniture to move, rotate 90°, or sell for 80% Simoleons.
+            <strong>Build &amp; Buy:</strong> Pick new items from the bottom dock (including
+            Hobby Easels, Laptop Desks, Yoga Mats, and Guitars) or move/rotate/sell items.
           </li>
         </ul>
 

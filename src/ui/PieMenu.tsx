@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { sfx } from '../engine/sfx';
+import { EMOTION_META } from '../engine/simulation';
 import { useGameStore } from '../store/gameStore';
 import type { NeighborHouseId, UpgradeId } from '../types/game';
 import { ActionIcon } from './ActionIcon';
@@ -19,6 +21,7 @@ export function PieMenu() {
   const enqueuePayBillsAtMailbox = useGameStore((s) => s.enqueuePayBillsAtMailbox);
   const callRepairTech = useGameStore((s) => s.callRepairTech);
   const buyUpgradeParts = useGameStore((s) => s.buyUpgradeParts);
+  const sellEaselPainting = useGameStore((s) => s.sellEaselPainting);
   const openPhone = useGameStore((s) => s.openPhone);
 
   useEffect(() => {
@@ -42,10 +45,16 @@ export function PieMenu() {
   const clampedY = Math.max(marginY, Math.min(vh - marginY, pieMenu.screenY));
 
   const count = pieMenu.options.length;
-  const radiusX = count <= 2 ? 104 : 118;
-  const radiusY = count <= 2 ? 54 : 72;
+  const radiusX = count <= 2 ? 104 : count >= 7 ? 132 : 118;
+  const radiusY = count <= 2 ? 54 : count >= 7 ? 80 : 72;
 
   const handleOptionClick = (optId: string) => {
+    if (optId.startsWith('sell_painting:')) {
+      sellEaselPainting(optId.replace('sell_painting:', ''));
+      closePieMenu();
+      return;
+    }
+    sfx.play('click');
     if (optId === 'walk_here') {
       enqueueWalk(pieMenu.tile);
       return;
@@ -133,7 +142,6 @@ export function PieMenu() {
         </div>
 
         {pieMenu.options.map((opt, idx) => {
-          // Spread petals cleanly left/right/top-bottom in a Sims-style radial halo
           let angle: number;
           if (count === 1) {
             angle = -Math.PI / 2;
@@ -145,23 +153,44 @@ export function PieMenu() {
 
           const ox = Math.cos(angle) * radiusX;
           const oy = Math.sin(angle) * radiusY;
+          const emoMeta = opt.emotionBadge ? EMOTION_META[opt.emotionBadge] : null;
 
           return (
             <button
               key={opt.id}
               type="button"
               role="menuitem"
-              className="pie-petal"
+              className={`pie-petal ${emoMeta ? 'pie-petal--emotion' : ''}`}
               disabled={opt.disabled}
               title={opt.reason}
               style={{
                 transform: `translate(calc(-50% + ${ox.toFixed(1)}px), calc(-50% + ${oy.toFixed(1)}px))`,
+                ...(emoMeta
+                  ? {
+                      borderColor: emoMeta.color,
+                      boxShadow: `0 6px 18px rgba(15, 23, 30, 0.2), inset 0 0 0 1px ${emoMeta.color}`,
+                    }
+                  : {}),
               }}
               onClick={() => handleOptionClick(opt.id)}
             >
+              {emoMeta && (
+                <span
+                  className="pie-petal-emo-dot"
+                  style={{ background: emoMeta.color }}
+                  aria-hidden="true"
+                />
+              )}
               <ActionIcon name={opt.icon} size={14} />
               <span>{opt.label}</span>
-              {opt.cost ? <span className="pie-petal-cost">§{opt.cost}</span> : null}
+              {opt.skillBadge && (
+                <span className="pie-petal-skill">{opt.skillBadge}</span>
+              )}
+              {opt.cost !== undefined && opt.cost !== 0 ? (
+                <span className={`pie-petal-cost ${opt.cost < 0 ? 'pie-petal-gain' : ''}`}>
+                  {opt.cost < 0 ? `+§${Math.abs(opt.cost)}` : `§${opt.cost}`}
+                </span>
+              ) : null}
             </button>
           );
         })}

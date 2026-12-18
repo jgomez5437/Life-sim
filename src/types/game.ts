@@ -4,10 +4,134 @@ export type EmotionType =
   | 'happy'
   | 'inspired'
   | 'energized'
+  | 'focused'
+  | 'playful'
+  | 'confident'
+  | 'flirty'
   | 'fine'
   | 'uncomfortable'
   | 'tense'
   | 'exhausted';
+
+export type EmotionIntensity = 'normal' | 'very';
+
+export type SkillId =
+  | 'cooking'
+  | 'painting'
+  | 'writing'
+  | 'programming'
+  | 'charisma'
+  | 'fitness'
+  | 'handiness';
+
+export interface SkillProgress {
+  level: number;
+  xp: number;
+}
+
+export type SimSkills = Record<SkillId, SkillProgress>;
+
+export type TraitId =
+  | 'Creative'
+  | 'Foodie'
+  | 'Warmhearted'
+  | 'Genius'
+  | 'Active'
+  | 'Ambitious'
+  | 'Neat'
+  | 'Cheerful'
+  | 'Romantic';
+
+export type RewardTraitId =
+  | 'steel_bladder'
+  | 'hardly_hungry'
+  | 'morning_sim'
+  | 'entrepreneurial'
+  | 'savant'
+  | 'fresh_chef'
+  | 'expressionistic'
+  | 'poetic'
+  | 'beloved';
+
+export interface MoodletInstance {
+  id: string;
+  defId: string;
+  label: string;
+  source: string;
+  emotion: EmotionType;
+  strength: number;
+  icon: string;
+  expiresAtSimMinute: number | null;
+}
+
+export type CraftQuality = 'normal' | 'good' | 'excellent' | 'masterpiece';
+
+export interface CanvasArtData {
+  title: string;
+  style: string;
+  quality: CraftQuality;
+  value: number;
+  palette: [string, string, string];
+}
+
+export interface RoyaltyItem {
+  id: string;
+  kind: 'book' | 'app';
+  title: string;
+  quality: CraftQuality;
+  dailyPayout: number;
+  daysRemaining: number;
+  createdDay: number;
+}
+
+export type AspirationId =
+  | 'master_chef'
+  | 'painter_extraordinaire'
+  | 'bestselling_author'
+  | 'friend_of_sunnyside'
+  | 'renaissance_sim';
+
+export interface AspirationState {
+  activeId: AspirationId;
+  stageByAspiration: Record<AspirationId, number>;
+  completedObjectiveIds: string[];
+  completedAspirationIds: AspirationId[];
+}
+
+export interface WantInstance {
+  id: string;
+  templateId: string;
+  label: string;
+  hint: string;
+  icon: string;
+  spReward: number;
+  emotionTag?: EmotionType;
+  pinned: boolean;
+  matchKind:
+    | 'interaction'
+    | 'skill_level'
+    | 'craft'
+    | 'social_any'
+    | 'buy_catalog'
+    | 'clean_or_repair'
+    | 'emotion';
+  matchTarget?: string;
+  matchMinLevel?: number;
+}
+
+export interface SimLifetimeStats {
+  mealsCooked: number;
+  paintingsFinished: number;
+  paintingEarnings: number;
+  booksPublished: number;
+  appsPublished: number;
+  royaltiesEarned: number;
+  visitsHosted: number;
+  visitedHouseIds: NeighborHouseId[];
+  upgradesInstalled: number;
+  promotionsEarned: number;
+  wantsCompleted: number;
+}
 
 export type GameMode = 'live' | 'build';
 export type WallViewMode = 'cutaway' | 'down' | 'up';
@@ -16,7 +140,7 @@ export type RotationDeg = 0 | 90 | 180 | 270;
 export type GraphicsQuality = 'high' | 'balanced';
 
 export type HairStyle = 'bun' | 'waves' | 'bob' | 'pixie';
-export type HeldPropType = 'phone' | 'mug' | 'plate' | 'book';
+export type HeldPropType = 'phone' | 'mug' | 'plate' | 'book' | 'brush' | 'guitar';
 
 export type CatalogCategory =
   | 'comfort'
@@ -50,6 +174,14 @@ export interface InteractionOption {
   opensWardrobe?: boolean;
   /** Optional 3D prop held in Maya's hand while performing this interaction. */
   heldProp?: HeldPropType;
+  /** Optional skill built continuously while performing this interaction. */
+  skillId?: SkillId;
+  skillXp?: number;
+  minSkillLevel?: number;
+  requiredEmotion?: EmotionType;
+  moodletDefId?: string;
+  craftOutcome?: 'painting' | 'book' | 'app' | 'freelance';
+  craftStyle?: string;
 }
 
 export interface CatalogItem {
@@ -83,7 +215,11 @@ export interface CatalogItem {
     | 'rug'
     | 'floor_lamp'
     | 'dresser'
-    | 'mirror';
+    | 'mirror'
+    | 'easel'
+    | 'desk'
+    | 'workout_mat'
+    | 'guitar';
   primaryColor: string;
   secondaryColor: string;
   interactions: InteractionOption[];
@@ -105,6 +241,8 @@ export interface PlacedObject {
   isBroken?: boolean;
   /** Permanent upgrades installed by Maya. */
   upgrades?: UpgradeId[];
+  /** Finished artwork resting on an artist easel. */
+  canvasArt?: CanvasArtData | null;
 }
 
 export interface TileCoord {
@@ -142,7 +280,11 @@ export type SpeechBubbleIcon =
   | 'wave'
   | 'knock'
   | 'coffee'
-  | 'wrench';
+  | 'wrench'
+  | 'palette'
+  | 'laptop'
+  | 'music'
+  | 'trophy';
 
 export interface ActiveSpeechBubble {
   icon: SpeechBubbleIcon;
@@ -183,6 +325,13 @@ export interface ActionQueueItem {
   emotionBoost?: EmotionType;
   opensWardrobe?: boolean;
   heldProp?: HeldPropType;
+  skillId?: SkillId;
+  skillXp?: number;
+  minSkillLevel?: number;
+  requiredEmotion?: EmotionType;
+  moodletDefId?: string;
+  craftOutcome?: 'painting' | 'book' | 'app' | 'freelance';
+  craftStyle?: string;
   contactId?: string;
   relationshipDelta?: number;
   romanceDelta?: number;
@@ -216,14 +365,24 @@ export interface SimAppearance {
 export interface SimState {
   id: string;
   name: string;
-  traits: string[];
+  traits: TraitId[];
   appearance: SimAppearance;
   tileX: number;
   tileZ: number;
   facingAngle: number;
   needs: SimNeeds;
   emotion: EmotionType;
+  emotionIntensity: EmotionIntensity;
   emotionBoost: { type: EmotionType; expiresAtSimMinute: number } | null;
+  moodlets: MoodletInstance[];
+  skills: SimSkills;
+  rewardTraits: RewardTraitId[];
+  satisfactionPoints: number;
+  aspiration: AspirationState;
+  wants: WantInstance[];
+  royalties: RoyaltyItem[];
+  lastRoyaltyDay: number;
+  lifetimeStats: SimLifetimeStats;
   pose: AnimationPose;
   activeObjectId: string | null;
   activeProp: HeldPropType | null;
@@ -257,6 +416,8 @@ export interface PieMenuTarget {
     cost?: number;
     disabled?: boolean;
     reason?: string;
+    emotionBadge?: EmotionType;
+    skillBadge?: string;
   }>;
 }
 

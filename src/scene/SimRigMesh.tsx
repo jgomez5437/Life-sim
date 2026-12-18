@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type { ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -42,6 +42,10 @@ const BUBBLE_GLYPHS: Record<SpeechBubbleIcon, { glyph: string; tint: string }> =
   knock: { glyph: '🚪', tint: '#c66f53' },
   coffee: { glyph: '☕', tint: '#8c6244' },
   wrench: { glyph: '🔧', tint: '#3b89b8' },
+  palette: { glyph: '🎨', tint: '#9b6bc2' },
+  laptop: { glyph: '💻', tint: '#2589bd' },
+  music: { glyph: '🎸', tint: '#d97745' },
+  trophy: { glyph: '🏆', tint: '#e09f3e' },
 };
 
 const bubbleTexCache: Partial<Record<SpeechBubbleIcon, THREE.CanvasTexture>> = {};
@@ -290,7 +294,58 @@ function HeldPropMesh({
           </mesh>
         </group>
       );
+
+    case 'brush':
+      return (
+        <group position={[0, -0.02, 0.08]} rotation={[0.55, 0.1, -0.15]}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.008, 0.011, 0.18, 8]} />
+            <meshStandardMaterial color="#b98350" roughness={0.62} />
+          </mesh>
+          <mesh position={[0, 0.1, 0]}>
+            <cylinderGeometry args={[0.009, 0.009, 0.032, 8]} />
+            <meshStandardMaterial color="#cfd7df" roughness={0.28} metalness={0.8} />
+          </mesh>
+          <mesh position={[0, 0.132, 0]}>
+            <coneGeometry args={[0.012, 0.038, 8]} />
+            <meshStandardMaterial color="#2eb89a" roughness={0.45} />
+          </mesh>
+        </group>
+      );
+
+    case 'guitar':
+      return (
+        <group position={[-0.14, 0.06, 0.12]} rotation={[0.18, 0.32, -0.68]}>
+          <mesh position={[0, -0.08, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.17, 0.17, 0.078, 16]} />
+            <meshStandardMaterial color="#c9884a" roughness={0.48} />
+          </mesh>
+          <mesh position={[0, 0.1, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.125, 0.125, 0.078, 16]} />
+            <meshStandardMaterial color="#c9884a" roughness={0.48} />
+          </mesh>
+          <mesh position={[0, 0.05, 0.042]}>
+            <circleGeometry args={[0.046, 14]} />
+            <meshStandardMaterial color="#241710" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, 0.38, 0.014]} castShadow>
+            <boxGeometry args={[0.052, 0.42, 0.022]} />
+            <meshStandardMaterial color="#5a3a26" roughness={0.55} />
+          </mesh>
+          <mesh position={[0, 0.62, 0.016]} castShadow>
+            <boxGeometry args={[0.076, 0.1, 0.022]} />
+            <meshStandardMaterial color="#3d2415" roughness={0.5} />
+          </mesh>
+        </group>
+      );
   }
+}
+
+export interface ActiveSkillBarInfo {
+  label: string;
+  level: number;
+  progressPct: number;
+  color: string;
 }
 
 export interface SimRigRuntimeSnapshot {
@@ -314,6 +369,7 @@ export interface SimRigMeshProps {
   wardrobePose?: boolean;
   plumbobColor?: string;
   speechBubbleIcon?: SpeechBubbleIcon | null;
+  activeSkillBar?: ActiveSkillBarInfo | null;
   onTap?: (e: ThreeEvent<MouseEvent>, worldPos: THREE.Vector3) => void;
 }
 
@@ -330,6 +386,7 @@ export function SimRigMesh({
   wardrobePose = false,
   plumbobColor,
   speechBubbleIcon = null,
+  activeSkillBar = null,
   onTap,
 }: SimRigMeshProps) {
   const rootRef = useRef<THREE.Group>(null);
@@ -351,6 +408,7 @@ export function SimRigMesh({
   const rightLidRef = useRef<THREE.Mesh>(null);
   const mouthRef = useRef<THREE.Mesh>(null);
   const plumbobRef = useRef<THREE.Group>(null);
+  const skillBarRef = useRef<THREE.Sprite>(null);
   const bubbleRef = useRef<THREE.Sprite>(null);
 
   const blinkState = useRef({ nextBlinkAt: 2.2 + Math.random() * 2, blinkEndAt: 0 });
@@ -359,11 +417,78 @@ export function SimRigMesh({
     () => (speechBubbleIcon ? getSpeechBubbleTexture(speechBubbleIcon) : null),
     [speechBubbleIcon],
   );
+  const skillBarResources = useMemo(() => {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return { canvas, tex };
+  }, []);
+  const skillBarTex = skillBarResources?.tex ?? null;
+
+  useEffect(() => {
+    return () => {
+      skillBarResources?.tex.dispose();
+    };
+  }, [skillBarResources]);
+
+  useEffect(() => {
+    if (!skillBarResources || !activeSkillBar) return;
+    const { canvas, tex } = skillBarResources;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const { label, level, progressPct, color } = activeSkillBar;
+    const pct = Math.max(0, Math.min(100, progressPct));
+
+    ctx.clearRect(0, 0, 256, 64);
+
+    ctx.fillStyle = 'rgba(18, 30, 36, 0.9)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(6, 6, 244, 52, 20);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(24, 23, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#f8f5ef';
+    ctx.font = '700 18px system-ui, -apple-system, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${label} · Lv ${level}`, 36, 23);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.beginPath();
+    ctx.roundRect(18, 39, 220, 10, 5);
+    ctx.fill();
+
+    if (pct > 0) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(18, 39, Math.max(10, (220 * pct) / 100), 10, 5);
+      ctx.fill();
+    }
+
+    tex.needsUpdate = true;
+  }, [skillBarResources, activeSkillBar]);
 
   const isNegativeMood =
     emotion === 'uncomfortable' || emotion === 'tense' || emotion === 'exhausted';
   const isPositiveMood =
-    emotion === 'happy' || emotion === 'inspired' || emotion === 'energized';
+    emotion === 'happy' ||
+    emotion === 'inspired' ||
+    emotion === 'energized' ||
+    emotion === 'focused' ||
+    emotion === 'playful' ||
+    emotion === 'confident' ||
+    emotion === 'flirty';
 
   useLayoutEffect(() => {
     if (rootRef.current) {
@@ -385,10 +510,13 @@ export function SimRigMesh({
     let targetZ = rt.worldZ;
     let targetRotY = rt.facingAngle;
 
-    if ((pose === 'sit' || pose === 'sleep' || pose === 'wash') && activeObjectId) {
+    if (
+      activeObjectId &&
+      (pose === 'sit' || pose === 'sleep' || pose === 'wash' || pose === 'stand_use')
+    ) {
       const obj = allObjects.find((o) => o.instanceId === activeObjectId);
       const item = obj ? CATALOG_BY_ID[obj.catalogId] : null;
-      if (obj && item?.poseOffset) {
+      if (obj && item?.poseOffset && (pose !== 'stand_use' || Boolean(item.walkable))) {
         const center = getObjectWorldCenter(obj.tileX, obj.tileZ, item.footprint, obj.rotation);
         const { rx, rz } = rotateLocalVector(item.poseOffset[0], item.poseOffset[2], obj.rotation);
         targetX = center.x + rx;
@@ -509,6 +637,24 @@ export function SimRigMesh({
         lElbX = -0.85;
         rElbX = -0.85;
         headRotX = 0.26;
+      } else if (activeProp === 'brush') {
+        const stroke = Math.sin(t * 4.4) * 0.24;
+        rShX = -0.92 + stroke;
+        rElbX = -0.45 + Math.cos(t * 3.6) * 0.14;
+        rShZ = -0.06 + Math.sin(t * 2.8) * 0.08;
+        lShX = -0.52;
+        lElbX = -0.78;
+        headRotX = 0.08;
+      } else if (activeProp === 'guitar') {
+        const strum = Math.sin(t * 7.6) * 0.18;
+        lShX = -0.78;
+        lElbX = -0.96;
+        lShZ = 0.26;
+        rShX = -0.62 + strum;
+        rElbX = -0.86 + strum * 0.45;
+        rShZ = -0.14;
+        torsoRotY = Math.sin(t * 2.1) * 0.06;
+        headRotX = 0.12 + Math.sin(t * 3.2) * 0.04;
       } else {
         lShX = -0.62 + work;
         rShX = -0.62 - work;
@@ -585,8 +731,20 @@ export function SimRigMesh({
       plumbobRef.current.position.y = (pose === 'sleep' ? 1.15 : 2.15) + Math.sin(t * 3.1) * 0.065;
     }
 
+    if (skillBarRef.current) {
+      const baseSkillY = pose === 'sleep' ? 1.48 : plumbobColor ? 2.46 : 2.02;
+      skillBarRef.current.position.y = baseSkillY + Math.sin(t * 3.1) * 0.03;
+    }
+
     if (bubbleRef.current) {
-      bubbleRef.current.position.y = (plumbobColor ? 2.68 : 2.22) + Math.sin(t * 3.4) * 0.05;
+      const baseBubbleY = activeSkillBar
+        ? plumbobColor
+          ? 2.86
+          : 2.42
+        : plumbobColor
+          ? 2.68
+          : 2.22;
+      bubbleRef.current.position.y = baseBubbleY + Math.sin(t * 3.4) * 0.05;
     }
   });
 
@@ -861,9 +1019,28 @@ export function SimRigMesh({
         </group>
       )}
 
+      {/* Real-time Sims 4 Overhead Skill Progress Bar */}
+      {activeSkillBar && skillBarTex && (
+        <sprite
+          ref={skillBarRef}
+          position={[0, plumbobColor ? 2.46 : 2.02, 0]}
+          scale={[1.18, 0.3, 1]}
+        >
+          <spriteMaterial map={skillBarTex} transparent depthWrite={false} />
+        </sprite>
+      )}
+
       {/* Floating 3D Speech / Thought Bubble */}
       {bubbleTex && (
-        <sprite ref={bubbleRef} position={[0, plumbobColor ? 2.68 : 2.22, 0]} scale={[0.62, 0.62, 1]}>
+        <sprite
+          ref={bubbleRef}
+          position={[
+            0,
+            activeSkillBar ? (plumbobColor ? 2.86 : 2.42) : plumbobColor ? 2.68 : 2.22,
+            0,
+          ]}
+          scale={[0.62, 0.62, 1]}
+        >
           <spriteMaterial map={bubbleTex} transparent depthWrite={false} />
         </sprite>
       )}
