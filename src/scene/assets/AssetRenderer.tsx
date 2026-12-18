@@ -1,6 +1,6 @@
 import { Suspense, useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
-import type { CatalogItem } from '../../types/game';
+import type { CanvasArtData, CatalogItem } from '../../types/game';
 import { ProceduralFurniture } from './ProceduralFurniture';
 
 interface AssetRendererProps {
@@ -9,6 +9,7 @@ interface AssetRendererProps {
   isNight?: boolean;
   powerOff?: boolean;
   ghostState?: 'valid' | 'invalid';
+  canvasArt?: CanvasArtData | null;
 }
 
 function GlbModelMesh({ url }: { url: string }) {
@@ -37,10 +38,21 @@ export function AssetRenderer({
   isNight = false,
   powerOff = false,
   ghostState,
+  canvasArt,
 }: AssetRendererProps) {
   if (item.modelUrl && !ghostState) {
     return (
-      <Suspense fallback={<ProceduralFurniture item={item} isActive={isActive} isNight={isNight} powerOff={powerOff} />}>
+      <Suspense
+        fallback={
+          <ProceduralFurniture
+            item={item}
+            isActive={isActive}
+            isNight={isNight}
+            powerOff={powerOff}
+            canvasArt={canvasArt}
+          />
+        }
+      >
         <GlbModelMesh url={item.modelUrl} />
       </Suspense>
     );
@@ -53,6 +65,7 @@ export function AssetRenderer({
       isNight={isNight}
       powerOff={powerOff}
       ghostState={ghostState}
+      canvasArt={canvasArt}
     />
   );
 }

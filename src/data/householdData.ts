@@ -52,6 +52,13 @@ export const MAINTENANCE_SPECS: Partial<Record<CatalogItem['proceduralType'], Ob
     durabilityDecayPerUse: 12,
     breakEffect: 'sparks',
   },
+  desk: {
+    requiresPower: true,
+    requiresWater: false,
+    cleanlinessDecayPerUse: 0,
+    durabilityDecayPerUse: 8,
+    breakEffect: 'sparks',
+  },
   floor_lamp: {
     requiresPower: true,
     requiresWater: false,
@@ -87,6 +94,10 @@ export const DISH_SPAWNING_INTERACTION_IDS = new Set([
   'garden_salad',
   'cook_pasta',
   'bake_pancakes',
+  'avocado_toast',
+  'herb_salmon',
+  'truffle_risotto',
+  'protein_plate',
   'brew_latte',
 ]);
 
@@ -106,6 +117,7 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
       'stove',
       'coffee_station',
       'tv_stand',
+      'desk',
       'toilet',
       'shower',
       'sink',
@@ -134,7 +146,7 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
     partsCost: 2,
     simoleonCost: 95,
     durationSimMinutes: 30,
-    applicableTypes: ['fridge', 'stove', 'coffee_station', 'tv_stand', 'toilet', 'shower', 'sink'],
+    applicableTypes: ['fridge', 'stove', 'coffee_station', 'tv_stand', 'desk', 'toilet', 'shower', 'sink'],
   },
   {
     id: 'unbreakable',
@@ -146,7 +158,7 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
     partsCost: 3,
     simoleonCost: 130,
     durationSimMinutes: 34,
-    applicableTypes: ['fridge', 'stove', 'coffee_station', 'tv_stand', 'toilet', 'shower', 'sink'],
+    applicableTypes: ['fridge', 'stove', 'coffee_station', 'tv_stand', 'desk', 'toilet', 'shower', 'sink'],
   },
 ];
 

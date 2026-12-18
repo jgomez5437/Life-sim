@@ -5,15 +5,18 @@ import type * as THREE from 'three';
 import { SELF_INTERACTIONS } from '../data/catalog';
 import { ALL_NEIGHBOR_OBJECTS } from '../data/neighborhood';
 import { PHONE_CASES_BY_ID } from '../data/phoneData';
+import { SKILLS_META } from '../data/skillsData';
 import { simRuntime } from '../engine/simRuntime';
 import { getPlumbobColor } from '../engine/simulation';
+import { getSkillProgressPct } from '../engine/skills';
 import { useGameStore } from '../store/gameStore';
-import { SimRigMesh } from './SimRigMesh';
+import { SimRigMesh, type ActiveSkillBarInfo } from './SimRigMesh';
 import { shouldIgnoreTap } from './pointerGuard';
 
 export function SimCharacter() {
   const { camera, size } = useThree();
   const sim = useGameStore((s) => s.sim);
+  const frontAction = useGameStore((s) => s.actionQueue[0] ?? null);
   const mode = useGameStore((s) => s.mode);
   const wardrobeOpen = useGameStore((s) => s.wardrobeOpen);
   const phoneCaseId = useGameStore((s) => s.phoneCaseId);
@@ -26,6 +29,19 @@ export function SimCharacter() {
     () => [...placedObjects, ...ALL_NEIGHBOR_OBJECTS],
     [placedObjects],
   );
+
+  const activeSkillBar: ActiveSkillBarInfo | null = useMemo(() => {
+    if (frontAction?.phase !== 'performing' || !frontAction.skillId) return null;
+    const skillId = frontAction.skillId;
+    const meta = SKILLS_META[skillId];
+    if (!meta) return null;
+    return {
+      label: meta.label,
+      level: sim.skills[skillId]?.level ?? 0,
+      progressPct: getSkillProgressPct(sim.skills, skillId),
+      color: meta.accentColor,
+    };
+  }, [frontAction, sim.skills]);
 
   const getRuntime = useCallback(() => simRuntime, []);
 
@@ -71,6 +87,7 @@ export function SimCharacter() {
       wardrobePose={wardrobeOpen}
       plumbobColor={plumbobColor}
       speechBubbleIcon={sim.speechBubble?.icon ?? null}
+      activeSkillBar={activeSkillBar}
       onTap={handleSimTap}
     />
   );

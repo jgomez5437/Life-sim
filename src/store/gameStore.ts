@@ -31,6 +31,7 @@ import {
   createInitialContacts,
   createInitialSocialFeed,
 } from '../data/phoneData';
+import { CAREER_PRIMARY_SKILL, SKILLS_META } from '../data/skillsData';
 import {
   INITIAL_FUNDS,
   STARTER_OBJECTS,
@@ -38,6 +39,19 @@ import {
   createInitialClock,
   createInitialSim,
 } from '../data/starterLot';
+import {
+  REWARD_STORE_ITEMS,
+  REWARD_TRAIT_META,
+  TRAITS_DATA,
+} from '../data/traitsAndAspirations';
+import {
+  checkCompletedWants,
+  createInitialAspirationState,
+  createInitialLifetimeStats,
+  evaluateAspirationProgress,
+  generateWants,
+  type WantEvent,
+} from '../engine/aspirations';
 import {
   COMMUTE_STREET_TILE,
   RETURN_HOME_TILE,
@@ -55,6 +69,7 @@ import {
   isWorkday,
   pickChanceCardForCareer,
 } from '../engine/careers';
+import { evaluateEmotionState, upsertMoodlet } from '../engine/emotions';
 import {
   findAdjacentStandTile,
   getBestInteractionSlot,
@@ -81,18 +96,28 @@ import {
 } from '../engine/npcEngine';
 import { syncAllNpcsRuntime, syncNpcRuntimeToTile } from '../engine/npcRuntime';
 import { findPath } from '../engine/pathfinding';
+import { sfx, type SfxCue } from '../engine/sfx';
 import { simRuntime, syncRuntimeToTile } from '../engine/simRuntime';
 import {
   applyNeedDeltas,
-  computeEmotion,
   decayNeeds,
   pickAutonomousAction,
 } from '../engine/simulation';
+import {
+  awardSkillXp,
+  collectDailyRoyalties,
+  computeFreelancePay,
+  createInitialSkills,
+  createPaintingArt,
+  createRoyaltyWork,
+  getCombinedSkillMultiplier,
+} from '../engine/skills';
 import { clampRelationship, createSocialPost } from '../engine/social';
 import type {
   ActionQueueItem,
   ActiveChanceCardState,
   ActiveShiftState,
+  AspirationId,
   BuildSelection,
   CareerTrackId,
   DoorbellPromptState,
@@ -120,6 +145,7 @@ import type {
   SimState,
   SocialPost,
   TileCoord,
+  TraitId,
   UpgradeId,
   WallSegment,
   WallViewMode,
@@ -130,6 +156,7 @@ const MAX_QUEUE_LENGTH = 6;
 const SAVE_KEY = 'lifesim_save_v1';
 
 let idCounter = 1;
+let wantDismissCounter = 0;
 function nextId(prefix: string): string {
   idCounter += 1;
   return `${prefix}_${Date.now().toString(36)}_${idCounter}`;
@@ -178,11 +205,13 @@ export interface GameStoreState {
   bills: HouseholdBillsState;
   handiness: HandinessState;
   messes: HouseholdMess[];
+  soundEnabled: boolean;
 
   // Mode & HUD actions
   setMode: (mode: GameMode) => void;
   cycleWallMode: () => void;
   setGraphicsQuality: (quality: GraphicsQuality) => void;
+  setSoundEnabled: (enabled: boolean) => void;
   setSpeed: (speed: SimSpeed) => void;
   toggleFreeWill: () => void;
   openPieMenu: (target: PieMenuTarget) => void;
@@ -190,6 +219,14 @@ export interface GameStoreState {
   addFeedback: (text: string, tone?: FloatingFeedback['tone']) => void;
   pruneFeedbacks: () => void;
   focusCameraOnSim: () => void;
+
+  // Progression, Aspirations, Wants & Rewards Store actions
+  setActiveAspiration: (aspirationId: AspirationId) => void;
+  togglePinWant: (wantId: string) => void;
+  dismissWant: (wantId: string) => void;
+  buyRewardItem: (rewardId: string) => boolean;
+  updateSimIdentity: (patch: { name?: string; traits?: TraitId[]; aspirationId?: AspirationId }) => void;
+  sellEaselPainting: (objectId: string) => boolean;
 
   // Smartphone, Social & Delivery actions
   togglePhone: () => void;
@@ -272,6 +309,106 @@ function getAllWorldObjects(homeObjects: PlacedObject[]): PlacedObject[] {
 
 function getAllWorldWalls(homeWalls: WallSegment[]): WallSegment[] {
   return [...homeWalls, ...ALL_NEIGHBOR_WALLS];
+}
+
+function applyProgressionPass(params: {
+  sim: SimState;
+  placedObjects: PlacedObject[];
+  contacts: NpcContact[];
+  unlockedHouseIds: NeighborHouseId[];
+  career: SimCareerState | null;
+  wantEvent?: WantEvent;
+  seed: number;
+}): {
+  nextSim: SimState;
+  toasts: Array<{ text: string; tone: FloatingFeedback['tone'] }>;
+  sfxCues: SfxCue[];
+} {
+  let nextSim = params.sim;
+  const toasts: Array<{ text: string; tone: FloatingFeedback['tone'] }> = [];
+  const sfxCues: SfxCue[] = [];
+
+  if (params.wantEvent) {
+    const wantRes = checkCompletedWants(nextSim.wants, params.wantEvent);
+    if (wantRes.completedWants.length > 0) {
+      const refilled = generateWants(
+        {
+          emotion: nextSim.emotion,
+          traits: nextSim.traits,
+          placedObjects: params.placedObjects,
+        },
+        wantRes.remainingWants,
+        params.seed + nextSim.lifetimeStats.wantsCompleted * 13,
+      );
+      nextSim = {
+        ...nextSim,
+        satisfactionPoints: nextSim.satisfactionPoints + wantRes.spAwarded,
+        wants: refilled,
+        lifetimeStats: {
+          ...nextSim.lifetimeStats,
+          wantsCompleted: nextSim.lifetimeStats.wantsCompleted + wantRes.completedWants.length,
+        },
+      };
+      for (const w of wantRes.completedWants) {
+        toasts.push({ text: `Want Complete: ${w.label} (+${w.spReward} SP)`, tone: 'positive' });
+      }
+      sfxCues.push('want');
+    }
+  }
+
+  const aspRes = evaluateAspirationProgress(nextSim.aspiration, {
+    skills: nextSim.skills,
+    traits: nextSim.traits,
+    rewardTraits: nextSim.rewardTraits,
+    emotion: nextSim.emotion,
+    placedObjects: params.placedObjects,
+    contacts: params.contacts,
+    unlockedHouseIds: params.unlockedHouseIds,
+    career: params.career,
+    lifetimeStats: nextSim.lifetimeStats,
+  });
+
+  if (
+    aspRes.spAwarded > 0 ||
+    aspRes.newlyCompletedObjectives.length > 0 ||
+    aspRes.advancedStage ||
+    aspRes.unlockedRewardTrait
+  ) {
+    const nextRewards =
+      aspRes.unlockedRewardTrait && !nextSim.rewardTraits.includes(aspRes.unlockedRewardTrait)
+        ? [...nextSim.rewardTraits, aspRes.unlockedRewardTrait]
+        : nextSim.rewardTraits;
+
+    nextSim = {
+      ...nextSim,
+      aspiration: aspRes.nextAspiration,
+      satisfactionPoints: nextSim.satisfactionPoints + aspRes.spAwarded,
+      rewardTraits: nextRewards,
+    };
+
+    if (aspRes.completedAspirationName && aspRes.unlockedRewardTrait) {
+      const traitMeta = REWARD_TRAIT_META[aspRes.unlockedRewardTrait];
+      toasts.push({
+        text: `Aspiration Complete: ${aspRes.completedAspirationName}! Trait: ${traitMeta.label}`,
+        tone: 'positive',
+      });
+      sfxCues.push('aspiration');
+    } else if (aspRes.advancedStage) {
+      toasts.push({
+        text: `Aspiration Stage Complete! (+${aspRes.spAwarded} SP)`,
+        tone: 'positive',
+      });
+      sfxCues.push('aspiration');
+    } else if (aspRes.newlyCompletedObjectives.length > 0) {
+      toasts.push({
+        text: `Goal Met: ${aspRes.newlyCompletedObjectives[0]} (+${aspRes.spAwarded} SP)`,
+        tone: 'positive',
+      });
+      sfxCues.push('want');
+    }
+  }
+
+  return { nextSim, toasts, sfxCues };
 }
 
 function findInitialBuildTile(
@@ -583,6 +720,7 @@ export const useGameStore = create<GameStoreState>()(
       bills: createInitialBillsState(),
       handiness: createInitialHandiness(),
       messes: [],
+      soundEnabled: true,
 
       setMode: (mode) => {
         const state = get();
@@ -733,6 +871,15 @@ export const useGameStore = create<GameStoreState>()(
           return false;
         }
 
+        const socialMoodletId =
+          socialDef.id === 'f2f_flirt'
+            ? 'flirty_sparks'
+            : socialDef.id === 'f2f_tell_joke'
+              ? 'funny_vibes'
+              : socialDef.id === 'f2f_deep_convo'
+                ? 'creative_flow'
+                : 'warm_chat';
+
         const action: ActionQueueItem = {
           id: nextId('act'),
           kind: 'social_npc',
@@ -750,6 +897,9 @@ export const useGameStore = create<GameStoreState>()(
           needDeltas: socialDef.needDeltas,
           animationPose: 'talk',
           emotionBoost: socialDef.emotionBoost,
+          skillId: 'charisma',
+          skillXp: socialDef.id === 'f2f_deep_convo' ? 24 : 18,
+          moodletDefId: socialMoodletId,
           relationshipDelta: socialDef.friendshipDelta,
           romanceDelta: socialDef.romanceDelta,
           bubbleIcon: socialDef.bubbleIcon,
@@ -799,6 +949,9 @@ export const useGameStore = create<GameStoreState>()(
         }
 
         const arrivedImmediately = path.length === 0;
+        if (arrivedImmediately) {
+          sfx.play('doorbell');
+        }
         set({
           phoneOpen: false,
           pieMenu: null,
@@ -871,8 +1024,25 @@ export const useGameStore = create<GameStoreState>()(
               allWalls,
               lockedForNpc,
             ) ?? [];
+          const simWithVisit: SimState = {
+            ...state.sim,
+            lifetimeStats: {
+              ...state.sim.lifetimeStats,
+              visitsHosted: state.sim.lifetimeStats.visitsHosted + 1,
+            },
+          };
+          const prog = applyProgressionPass({
+            sim: simWithVisit,
+            placedObjects: state.placedObjects,
+            contacts: state.contacts,
+            unlockedHouseIds: state.unlockedHouseIds,
+            career: state.career,
+            seed: Math.floor(state.clock.totalMinutes) + 19,
+          });
+          prog.sfxCues.forEach((c) => sfx.play(c));
           set({
             doorbellPrompt: null,
+            sim: prog.nextSim,
             npcs: state.npcs.map((n) =>
               n.contactId === prompt.contactId
                 ? {
@@ -892,14 +1062,20 @@ export const useGameStore = create<GameStoreState>()(
                 : n,
             ),
             feedbacks: [
-              ...state.feedbacks.slice(-3),
+              ...state.feedbacks,
               {
                 id: nextId('fb'),
                 text: `${contact.name} came inside to hang out!`,
-                tone: 'positive',
+                tone: 'positive' as const,
                 createdAt: Date.now(),
               },
-            ],
+              ...prog.toasts.map((t) => ({
+                id: nextId('fb'),
+                text: t.text,
+                tone: t.tone,
+                createdAt: Date.now(),
+              })),
+            ].slice(-4),
           });
         } else {
           const house = NEIGHBOR_HOUSES_BY_ID[npc.homeHouseId];
@@ -1041,6 +1217,7 @@ export const useGameStore = create<GameStoreState>()(
                 return sendNpcBackHomeState(n, allObjects, allWalls, state.clock.totalMinutes + 12);
               }
               if (contact) {
+                sfx.play('doorbell');
                 nextDoorbell = {
                   contactId,
                   message: `${contact.name} is at your front door!`,
@@ -1213,6 +1390,283 @@ export const useGameStore = create<GameStoreState>()(
           ],
         })),
 
+      setSoundEnabled: (soundEnabled) => {
+        sfx.setEnabled(soundEnabled);
+        if (soundEnabled) sfx.play('click');
+        set((state) => ({
+          soundEnabled,
+          feedbacks: [
+            ...state.feedbacks.slice(-3),
+            {
+              id: nextId('fb'),
+              text: soundEnabled ? 'Sound Effects: On' : 'Sound Effects: Muted',
+              tone: 'info',
+              createdAt: Date.now(),
+            },
+          ],
+        }));
+      },
+
+      setActiveAspiration: (aspirationId) => {
+        const state = get();
+        const switchedSim: SimState = {
+          ...state.sim,
+          aspiration: {
+            ...state.sim.aspiration,
+            activeId: aspirationId,
+          },
+        };
+        const prog = applyProgressionPass({
+          sim: switchedSim,
+          placedObjects: state.placedObjects,
+          contacts: state.contacts,
+          unlockedHouseIds: state.unlockedHouseIds,
+          career: state.career,
+          seed: Math.floor(state.clock.totalMinutes) + 7,
+        });
+        sfx.play('click');
+        prog.sfxCues.forEach((c) => sfx.play(c));
+        set({
+          sim: prog.nextSim,
+          feedbacks: [
+            ...state.feedbacks,
+            ...prog.toasts.map((t) => ({
+              id: nextId('fb'),
+              text: t.text,
+              tone: t.tone,
+              createdAt: Date.now(),
+            })),
+          ].slice(-4),
+        });
+      },
+
+      togglePinWant: (wantId) =>
+        set((state) => ({
+          sim: {
+            ...state.sim,
+            wants: state.sim.wants.map((w) =>
+              w.id === wantId ? { ...w, pinned: !w.pinned } : w,
+            ),
+          },
+        })),
+
+      dismissWant: (wantId) => {
+        sfx.play('click');
+        set((state) => {
+          const dismissed = state.sim.wants.find((w) => w.id === wantId);
+          wantDismissCounter += 1;
+          const filtered = state.sim.wants.filter((w) => w.id !== wantId);
+          const refilled = generateWants(
+            {
+              emotion: state.sim.emotion,
+              traits: state.sim.traits,
+              placedObjects: state.placedObjects,
+            },
+            filtered,
+            Math.floor(state.clock.totalMinutes) +
+              state.sim.lifetimeStats.wantsCompleted * 11 +
+              wantDismissCounter * 17 +
+              5,
+            dismissed ? [dismissed.templateId] : undefined,
+          );
+          return {
+            sim: {
+              ...state.sim,
+              wants: refilled,
+            },
+          };
+        });
+      },
+
+      buyRewardItem: (rewardId) => {
+        const state = get();
+        const item = REWARD_STORE_ITEMS.find((r) => r.id === rewardId);
+        if (!item) return false;
+
+        if (item.kind === 'trait' && item.traitId && state.sim.rewardTraits.includes(item.traitId)) {
+          state.addFeedback(`Already unlocked ${item.name}!`, 'info');
+          return false;
+        }
+        if (state.sim.satisfactionPoints < item.costSp) {
+          sfx.play('error');
+          state.addFeedback(`Needs ${item.costSp} Satisfaction Points`, 'negative');
+          return false;
+        }
+
+        let nextNeeds = { ...state.sim.needs };
+        let nextMoodlets = state.sim.moodlets.filter((m) => m.expiresAtSimMinute !== null);
+        let nextRewards = [...state.sim.rewardTraits];
+
+        if (item.kind === 'potion') {
+          if (item.potionEffect === 'sleep') {
+            nextNeeds.energy = 100;
+          } else if (item.potionEffect === 'moodlet_solver') {
+            nextNeeds = {
+              hunger: 100,
+              energy: 100,
+              bladder: 100,
+              hygiene: 100,
+              fun: 100,
+              social: 100,
+            };
+          } else if (item.moodletDefId) {
+            nextMoodlets = upsertMoodlet(
+              nextMoodlets,
+              item.moodletDefId,
+              state.clock.totalMinutes,
+            );
+          }
+          sfx.play('moodlet_up');
+        } else if (item.traitId) {
+          nextRewards = [...nextRewards, item.traitId];
+          sfx.play('aspiration');
+        }
+
+        const envPenalty = getEnvironmentMessPenalty(state.placedObjects, state.messes, {
+          x: state.sim.tileX,
+          z: state.sim.tileZ,
+        });
+        const evaluated = evaluateEmotionState(
+          nextNeeds,
+          nextMoodlets,
+          state.clock.totalMinutes,
+          envPenalty,
+          state.bills,
+          state.sim.traits,
+        );
+
+        set({
+          sim: {
+            ...state.sim,
+            needs: nextNeeds,
+            moodlets: evaluated.activeMoodlets,
+            emotion: evaluated.emotion,
+            emotionIntensity: evaluated.intensity,
+            rewardTraits: nextRewards,
+            satisfactionPoints: state.sim.satisfactionPoints - item.costSp,
+          },
+          feedbacks: [
+            ...state.feedbacks.slice(-3),
+            {
+              id: nextId('fb'),
+              text:
+                item.kind === 'trait'
+                  ? `Unlocked Reward Trait: ${item.name}!`
+                  : `Used ${item.name}!`,
+              tone: 'positive',
+              createdAt: Date.now(),
+            },
+          ],
+        });
+        return true;
+      },
+
+      updateSimIdentity: (patch) => {
+        const state = get();
+        const nextName =
+          patch.name !== undefined && patch.name.trim().length > 0
+            ? patch.name.trim().slice(0, 24)
+            : state.sim.name;
+        const nextTraits =
+          patch.traits && patch.traits.length > 0 ? patch.traits.slice(0, 3) : state.sim.traits;
+        const nextAspiration = patch.aspirationId
+          ? { ...state.sim.aspiration, activeId: patch.aspirationId }
+          : state.sim.aspiration;
+        const traitsChanged =
+          nextTraits.length !== state.sim.traits.length ||
+          nextTraits.some((t) => !state.sim.traits.includes(t));
+        const nextWants = traitsChanged
+          ? generateWants(
+              {
+                emotion: state.sim.emotion,
+                traits: nextTraits,
+                placedObjects: state.placedObjects,
+              },
+              state.sim.wants.filter((w) => w.pinned),
+              Math.floor(state.clock.totalMinutes) + 9,
+            )
+          : state.sim.wants;
+
+        const updatedSim: SimState = {
+          ...state.sim,
+          name: nextName,
+          traits: nextTraits,
+          aspiration: nextAspiration,
+          wants: nextWants,
+        };
+        const prog = applyProgressionPass({
+          sim: updatedSim,
+          placedObjects: state.placedObjects,
+          contacts: state.contacts,
+          unlockedHouseIds: state.unlockedHouseIds,
+          career: state.career,
+          seed: Math.floor(state.clock.totalMinutes) + 3,
+        });
+        set({ sim: prog.nextSim });
+      },
+
+      sellEaselPainting: (objectId) => {
+        const state = get();
+        const obj = state.placedObjects.find((o) => o.instanceId === objectId);
+        if (!obj || !obj.canvasArt) return false;
+        const art = obj.canvasArt;
+        const saleValue = art.value;
+
+        const updatedObjects = state.placedObjects.map((o) =>
+          o.instanceId === objectId ? { ...o, canvasArt: null } : o,
+        );
+        const updatedSim: SimState = {
+          ...state.sim,
+          lifetimeStats: {
+            ...state.sim.lifetimeStats,
+            paintingEarnings: state.sim.lifetimeStats.paintingEarnings + saleValue,
+          },
+        };
+        const prog = applyProgressionPass({
+          sim: updatedSim,
+          placedObjects: updatedObjects,
+          contacts: state.contacts,
+          unlockedHouseIds: state.unlockedHouseIds,
+          career: state.career,
+          seed: Math.floor(state.clock.totalMinutes) + 41,
+        });
+        sfx.play('simoleons');
+        prog.sfxCues.forEach((c) => sfx.play(c));
+
+        const post = createSocialPost({
+          id: nextId('post'),
+          authorName: state.sim.name,
+          authorColor: state.sim.appearance.topColor,
+          text: `Sold my ${art.quality} painting "${art.title}" to a collector for §${saleValue}!`,
+          clock: state.clock,
+          tag: 'lifestyle',
+        });
+
+        set({
+          funds: state.funds + saleValue,
+          placedObjects: updatedObjects,
+          sim: prog.nextSim,
+          socialFeed: [post, ...state.socialFeed].slice(0, 18),
+          pieMenu: null,
+          feedbacks: [
+            ...state.feedbacks,
+            {
+              id: nextId('fb'),
+              text: `Sold "${art.title}" (+§${saleValue})`,
+              tone: 'positive' as const,
+              createdAt: Date.now(),
+            },
+            ...prog.toasts.map((t) => ({
+              id: nextId('fb'),
+              text: t.text,
+              tone: t.tone,
+              createdAt: Date.now(),
+            })),
+          ].slice(-4),
+        });
+        return true;
+      },
+
       togglePhone: () =>
         set((state) => {
           if (state.mode !== 'live' || state.wardrobeOpen) return state;
@@ -1287,6 +1741,9 @@ export const useGameStore = create<GameStoreState>()(
           animationPose: 'phone',
           emotionBoost: socialAction.emotionBoost,
           heldProp: 'phone',
+          skillId: 'charisma',
+          skillXp: 14,
+          moodletDefId: 'warm_chat',
           contactId: contact.id,
           relationshipDelta: socialAction.relationshipDelta,
           socialPostText: socialAction.postTemplate(contact.name),
@@ -1537,6 +1994,8 @@ export const useGameStore = create<GameStoreState>()(
           costPaid: true,
           needDeltas: { hygiene: -5, fun: -3 },
           animationPose: 'wash',
+          skillId: 'handiness',
+          moodletDefId: state.sim.traits.includes('Neat') ? 'clean_home' : undefined,
           phase: 'routing',
           path: state.actionQueue.length === 0 ? path : [],
           pathIndex: 0,
@@ -1601,6 +2060,7 @@ export const useGameStore = create<GameStoreState>()(
           costPaid: true,
           needDeltas: { energy: -6, hygiene: -6 },
           animationPose: 'stand_use',
+          skillId: 'handiness',
           bubbleIcon: 'wrench',
           phase: 'routing',
           path: state.actionQueue.length === 0 ? path : [],
@@ -1695,6 +2155,8 @@ export const useGameStore = create<GameStoreState>()(
           needDeltas: { energy: -5, fun: 6 },
           animationPose: 'stand_use',
           emotionBoost: 'inspired',
+          skillId: 'handiness',
+          moodletDefId: 'in_the_zone',
           bubbleIcon: 'wrench',
           phase: 'routing',
           path: state.actionQueue.length === 0 ? path : [],
@@ -1757,6 +2219,8 @@ export const useGameStore = create<GameStoreState>()(
           costPaid: true,
           needDeltas: { hygiene: -3 },
           animationPose: 'wash',
+          skillId: 'handiness',
+          moodletDefId: state.sim.traits.includes('Neat') ? 'clean_home' : undefined,
           phase: 'routing',
           path: state.actionQueue.length === 0 ? path : [],
           pathIndex: 0,
@@ -2373,6 +2837,39 @@ export const useGameStore = create<GameStoreState>()(
         const nextBoost = opt.emotionBoost
           ? { type: opt.emotionBoost, expiresAtSimMinute: state.clock.totalMinutes + 240 }
           : state.sim.emotionBoost;
+        const boostMoodletId =
+          opt.emotionBoost === 'inspired'
+            ? 'creative_flow'
+            : opt.emotionBoost === 'energized'
+              ? 'runner_high'
+              : opt.emotionBoost === 'focused'
+                ? 'in_the_zone'
+                : opt.emotionBoost === 'confident'
+                  ? 'smooth_talker'
+                  : opt.emotionBoost === 'playful'
+                    ? 'funny_vibes'
+                    : opt.emotionBoost === 'flirty'
+                      ? 'flirty_sparks'
+                      : opt.emotionBoost === 'happy'
+                        ? 'warm_chat'
+                        : null;
+        const baseMoodlets = state.sim.moodlets.filter(
+          (m) => m.expiresAtSimMinute !== null,
+        );
+        const nextMoodlets = boostMoodletId
+          ? upsertMoodlet(baseMoodlets, boostMoodletId, state.clock.totalMinutes)
+          : baseMoodlets;
+        const evalRes = evaluateEmotionState(
+          state.sim.needs,
+          nextMoodlets,
+          state.clock.totalMinutes,
+          getEnvironmentMessPenalty(state.placedObjects, state.messes, {
+            x: state.sim.tileX,
+            z: state.sim.tileZ,
+          }),
+          state.bills,
+          state.sim.traits,
+        );
 
         set({
           funds: nextFunds,
@@ -2385,7 +2882,9 @@ export const useGameStore = create<GameStoreState>()(
           sim: {
             ...state.sim,
             emotionBoost: nextBoost,
-            emotion: computeEmotion(state.sim.needs, nextBoost, state.clock.totalMinutes),
+            moodlets: evalRes.activeMoodlets,
+            emotion: evalRes.emotion,
+            emotionIntensity: evalRes.intensity,
           },
           feedbacks: [
             ...state.feedbacks.slice(-3),
@@ -2479,7 +2978,10 @@ export const useGameStore = create<GameStoreState>()(
           };
         }),
 
-      openPieMenu: (target) => set({ pieMenu: target, phoneOpen: false }),
+      openPieMenu: (target) => {
+        sfx.play('pie_open');
+        set({ pieMenu: target, phoneOpen: false });
+      },
       closePieMenu: () => set({ pieMenu: null }),
 
       addFeedback: (text, tone = 'info') =>
@@ -2627,6 +3129,20 @@ export const useGameStore = create<GameStoreState>()(
           }
         }
 
+        // Skill & Emotion gate validation
+        if (interaction.minSkillLevel && interaction.skillId) {
+          const curLv = state.sim.skills[interaction.skillId]?.level ?? 0;
+          if (curLv < interaction.minSkillLevel) {
+            const skillName = SKILLS_META[interaction.skillId]?.label ?? interaction.skillId;
+            state.addFeedback(`Needs ${skillName} Lv ${interaction.minSkillLevel}`, 'negative');
+            return false;
+          }
+        }
+        if (interaction.requiredEmotion && state.sim.emotion !== interaction.requiredEmotion) {
+          state.addFeedback(`Requires ${interaction.requiredEmotion} mood`, 'info');
+          return false;
+        }
+
         const cost = interaction.cost ?? 0;
         if (cost > state.funds) {
           state.addFeedback(`Need §${cost} Simoleons`, 'negative');
@@ -2660,6 +3176,15 @@ export const useGameStore = create<GameStoreState>()(
             )
           : { durationSimMinutes: interaction.durationSimMinutes, needDeltas: interaction.needDeltas };
 
+        const hobbyBubble =
+          item.proceduralType === 'easel'
+            ? 'palette'
+            : item.proceduralType === 'desk'
+              ? 'laptop'
+              : item.proceduralType === 'guitar'
+                ? 'music'
+                : undefined;
+
         const action: ActionQueueItem = {
           id: nextId('act'),
           kind: 'object',
@@ -2678,6 +3203,14 @@ export const useGameStore = create<GameStoreState>()(
           emotionBoost: interaction.emotionBoost,
           opensWardrobe: interaction.opensWardrobe,
           heldProp: interaction.heldProp,
+          skillId: interaction.skillId,
+          skillXp: interaction.skillXp,
+          minSkillLevel: interaction.minSkillLevel,
+          requiredEmotion: interaction.requiredEmotion,
+          moodletDefId: interaction.moodletDefId,
+          craftOutcome: interaction.craftOutcome,
+          craftStyle: interaction.craftStyle,
+          bubbleIcon: hobbyBubble,
           phase: 'routing',
           path: state.actionQueue.length === 0 ? path : [],
           pathIndex: 0,
@@ -2706,6 +3239,19 @@ export const useGameStore = create<GameStoreState>()(
         const interaction = SELF_INTERACTIONS.find((i) => i.id === interactionId);
         if (!interaction) return false;
 
+        if (interaction.minSkillLevel && interaction.skillId) {
+          const curLv = state.sim.skills[interaction.skillId]?.level ?? 0;
+          if (curLv < interaction.minSkillLevel) {
+            const skillName = SKILLS_META[interaction.skillId]?.label ?? interaction.skillId;
+            state.addFeedback(`Needs ${skillName} Lv ${interaction.minSkillLevel}`, 'negative');
+            return false;
+          }
+        }
+        if (interaction.requiredEmotion && state.sim.emotion !== interaction.requiredEmotion) {
+          state.addFeedback(`Requires ${interaction.requiredEmotion} mood`, 'info');
+          return false;
+        }
+
         const cost = interaction.cost ?? 0;
         if (cost > state.funds) {
           state.addFeedback(`Need §${cost} Simoleons`, 'negative');
@@ -2732,6 +3278,11 @@ export const useGameStore = create<GameStoreState>()(
           animationPose: interaction.animationPose,
           emotionBoost: interaction.emotionBoost,
           heldProp: interaction.heldProp,
+          skillId: interaction.skillId,
+          skillXp: interaction.skillXp,
+          minSkillLevel: interaction.minSkillLevel,
+          requiredEmotion: interaction.requiredEmotion,
+          moodletDefId: interaction.moodletDefId,
           phase: 'routing',
           path: [],
           pathIndex: 0,
@@ -3171,7 +3722,11 @@ export const useGameStore = create<GameStoreState>()(
           let nextNeeds =
             state.sim.awayAtWork && state.activeShift
               ? applyWorkShiftNeedTick(state.sim.needs, simMinutesDelta, state.activeShift.tone)
-              : decayNeeds(state.sim.needs, simMinutesDelta, state.sim.pose);
+              : decayNeeds(state.sim.needs, simMinutesDelta, state.sim.pose, {
+                  traits: state.sim.traits,
+                  rewardTraits: state.sim.rewardTraits,
+                  fitnessLevel: state.sim.skills.fitness.level,
+                });
           let nextQueue = state.actionQueue;
           let nextSim = state.sim;
           let nextIdle = state.idleSimMinutes;
@@ -3263,6 +3818,30 @@ export const useGameStore = create<GameStoreState>()(
             });
             nextSocialFeed = [promoPost, ...nextSocialFeed].slice(0, 18);
             pushFeedback(`Promoted to ${nextLevelDef.title}! (+§${bonus})`, 'positive');
+            nextSim = {
+              ...nextSim,
+              moodlets: upsertMoodlet(
+                nextSim.moodlets.filter((m) => m.expiresAtSimMinute !== null),
+                'promoted_glow',
+                newTotal,
+              ),
+              lifetimeStats: {
+                ...nextSim.lifetimeStats,
+                promotionsEarned: nextSim.lifetimeStats.promotionsEarned + 1,
+              },
+            };
+            sfx.play('aspiration');
+            const promoProg = applyProgressionPass({
+              sim: nextSim,
+              placedObjects: nextPlacedObjects,
+              contacts: nextContacts,
+              unlockedHouseIds: nextUnlockedHouseIds,
+              career: promotedCareer,
+              seed: day + totalWhole,
+            });
+            nextSim = promoProg.nextSim;
+            for (const t of promoProg.toasts) pushFeedback(t.text, t.tone);
+            for (const cue of promoProg.sfxCues) sfx.play(cue);
             return promotedCareer;
           };
 
@@ -3333,6 +3912,50 @@ export const useGameStore = create<GameStoreState>()(
             pushFeedback(`Weekly Bills Arrived: §${updatedDue} — Pay at Mailbox or Phone`, 'info');
           }
 
+          // Daily 10:00 AM Book & Indie App Royalty Payouts (handles multi-day advances)
+          let royaltiesPaidTotal = 0;
+          while (
+            nextSim.lastRoyaltyDay < day &&
+            (nextSim.lastRoyaltyDay + 1 < day || hour >= 10)
+          ) {
+            const royaltyRes = collectDailyRoyalties(nextSim.royalties, nextSim.rewardTraits);
+            nextSim = {
+              ...nextSim,
+              lastRoyaltyDay: nextSim.lastRoyaltyDay + 1,
+              royalties: royaltyRes.nextRoyalties,
+            };
+            if (royaltyRes.totalPaid > 0) {
+              royaltiesPaidTotal += royaltyRes.totalPaid;
+              nextFunds += royaltyRes.totalPaid;
+              nextSim = {
+                ...nextSim,
+                lifetimeStats: {
+                  ...nextSim.lifetimeStats,
+                  royaltiesEarned: nextSim.lifetimeStats.royaltiesEarned + royaltyRes.totalPaid,
+                },
+              };
+              const workCount = royaltyRes.bookCount + royaltyRes.appCount;
+              pushFeedback(
+                `Daily Royalties: +§${royaltyRes.totalPaid} (${workCount} work${workCount === 1 ? '' : 's'})`,
+                'positive',
+              );
+            }
+          }
+          if (royaltiesPaidTotal > 0) {
+            sfx.play('simoleons');
+            const royProg = applyProgressionPass({
+              sim: nextSim,
+              placedObjects: nextPlacedObjects,
+              contacts: nextContacts,
+              unlockedHouseIds: nextUnlockedHouseIds,
+              career: nextCareer,
+              seed: totalWhole + royaltiesPaidTotal,
+            });
+            nextSim = royProg.nextSim;
+            for (const t of royProg.toasts) pushFeedback(t.text, t.tone);
+            for (const cue of royProg.sfxCues) sfx.play(cue);
+          }
+
           // Utility Shutoff Escalation (48h -> Power Off, 72h -> Water Off)
           if (nextBills.amountDue > 0) {
             if (
@@ -3377,6 +4000,54 @@ export const useGameStore = create<GameStoreState>()(
               60,
               nextActiveShift.endTotalMinutes - nextActiveShift.startTotalMinutes,
             );
+            const primarySkill = CAREER_PRIMARY_SKILL[nextCareer.careerId];
+            if (primarySkill) {
+              const shiftSkillMult = getCombinedSkillMultiplier(
+                primarySkill,
+                nextSim.emotion,
+                nextSim.emotionIntensity,
+                nextSim.traits,
+                nextSim.rewardTraits,
+                hour,
+              );
+              const skillRes = awardSkillXp(
+                nextSim.skills,
+                primarySkill,
+                0.14 * simMinutesDelta,
+                shiftSkillMult,
+              );
+              nextSim = { ...nextSim, skills: skillRes.nextSkills };
+              if (skillRes.leveledUp) {
+                const meta = SKILLS_META[primarySkill];
+                pushFeedback(`${meta.label} reached Lv ${skillRes.newLevel}!`, 'positive');
+                sfx.play('level_up');
+                const shiftSkillProg = applyProgressionPass({
+                  sim: nextSim,
+                  placedObjects: nextPlacedObjects,
+                  contacts: nextContacts,
+                  unlockedHouseIds: nextUnlockedHouseIds,
+                  career: nextCareer,
+                  wantEvent: {
+                    kind: 'skill_level',
+                    skillId: primarySkill,
+                    level: skillRes.newLevel,
+                  },
+                  seed: day + totalWhole + skillRes.newLevel,
+                });
+                nextSim = shiftSkillProg.nextSim;
+                for (const t of shiftSkillProg.toasts) pushFeedback(t.text, t.tone);
+                for (const cue of shiftSkillProg.sfxCues) sfx.play(cue);
+              }
+            }
+
+            const primarySkillLevel = primarySkill
+              ? (nextSim.skills[primarySkill]?.level ?? 0)
+              : 0;
+            const bonusMultiplier =
+              (1 + primarySkillLevel * 0.04) *
+              (nextSim.traits.includes('Ambitious') ? 1.2 : 1) *
+              (nextSim.rewardTraits.includes('entrepreneurial') ? 1.25 : 1);
+
             const dailyTaskComplete =
               nextCareer.dailyTaskProgress >= levelDef.dailyTask.targetCount;
             const perfGain = computeShiftPerformanceDelta(
@@ -3386,6 +4057,7 @@ export const useGameStore = create<GameStoreState>()(
               nextSim.emotion,
               levelDef.idealEmotion,
               dailyTaskComplete,
+              bonusMultiplier,
             );
 
             const updatedPerf = Math.min(100, nextCareer.performance + perfGain);
@@ -3431,6 +4103,7 @@ export const useGameStore = create<GameStoreState>()(
               const pay = computeShiftPay(levelDef, updatedWorked);
               nextFunds += pay;
               pushFeedback(`Shift Complete! Earned +§${pay}`, 'positive');
+              sfx.play('simoleons');
 
               nextCareer = {
                 ...nextCareer,
@@ -3467,6 +4140,59 @@ export const useGameStore = create<GameStoreState>()(
                 front.durationSimMinutes > 0 ? appliedDt / front.durationSimMinutes : 1;
 
               nextNeeds = applyNeedDeltas(nextNeeds, front.needDeltas, fraction);
+              if (
+                front.skillId &&
+                front.skillId !== 'handiness' &&
+                front.skillXp &&
+                front.skillXp > 0 &&
+                appliedDt > 0
+              ) {
+                const skillMult = getCombinedSkillMultiplier(
+                  front.skillId,
+                  nextSim.emotion,
+                  nextSim.emotionIntensity,
+                  nextSim.traits,
+                  nextSim.rewardTraits,
+                  hour,
+                );
+                const skillRes = awardSkillXp(
+                  nextSim.skills,
+                  front.skillId,
+                  front.skillXp * fraction,
+                  skillMult,
+                );
+                nextSim = { ...nextSim, skills: skillRes.nextSkills };
+                if (skillRes.leveledUp) {
+                  const meta = SKILLS_META[front.skillId];
+                  pushFeedback(`${meta.label} reached Lv ${skillRes.newLevel}!`, 'positive');
+                  sfx.play('level_up');
+                  const skillPost = createSocialPost({
+                    id: nextId('post'),
+                    authorName: nextSim.name,
+                    authorColor: nextSim.appearance.topColor,
+                    text: `Leveled up ${meta.label} to Lv ${skillRes.newLevel}! Practice makes progress in Sunnyside!`,
+                    clock: nextClock,
+                    tag: 'lifestyle',
+                  });
+                  nextSocialFeed = [skillPost, ...nextSocialFeed].slice(0, 18);
+                  const lvProg = applyProgressionPass({
+                    sim: nextSim,
+                    placedObjects: nextPlacedObjects,
+                    contacts: nextContacts,
+                    unlockedHouseIds: nextUnlockedHouseIds,
+                    career: nextCareer,
+                    wantEvent: {
+                      kind: 'skill_level',
+                      skillId: front.skillId,
+                      level: skillRes.newLevel,
+                    },
+                    seed: totalWhole + skillRes.newLevel,
+                  });
+                  nextSim = lvProg.nextSim;
+                  for (const t of lvProg.toasts) pushFeedback(t.text, t.tone);
+                  for (const cue of lvProg.sfxCues) sfx.play(cue);
+                }
+              }
               const updatedElapsed = front.elapsedSimMinutes + simMinutesDelta;
 
               if (updatedElapsed >= front.durationSimMinutes) {
@@ -3493,6 +4219,18 @@ export const useGameStore = create<GameStoreState>()(
                     } else {
                       if (!nextUnlockedHouseIds.includes(house.id)) {
                         nextUnlockedHouseIds = [...nextUnlockedHouseIds, house.id];
+                      }
+                      if (!nextSim.lifetimeStats.visitedHouseIds.includes(house.id)) {
+                        nextSim = {
+                          ...nextSim,
+                          lifetimeStats: {
+                            ...nextSim.lifetimeStats,
+                            visitedHouseIds: [
+                              ...nextSim.lifetimeStats.visitedHouseIds,
+                              house.id,
+                            ],
+                          },
+                        };
                       }
                       const greeterName = greeterContact?.name.split(' ')[0] ?? 'Neighbor';
                       pushFeedback(`${greeterName}: "Come on in, Maya!"`, 'positive');
@@ -3548,8 +4286,20 @@ export const useGameStore = create<GameStoreState>()(
                 if (front.contactId && (front.relationshipDelta || front.romanceDelta)) {
                   const targetContact = nextContacts.find((c) => c.id === front.contactId);
                   if (targetContact) {
-                    const fDelta = front.relationshipDelta ?? 0;
-                    const rDelta = front.romanceDelta ?? 0;
+                    let fDelta = front.relationshipDelta ?? 0;
+                    let rDelta = front.romanceDelta ?? 0;
+                    if (front.kind === 'social_npc') {
+                      const charismaBonus = 1 + nextSim.skills.charisma.level * 0.05;
+                      const warmMult = nextSim.traits.includes('Warmhearted') ? 1.3 : 1;
+                      const belovedMult = nextSim.rewardTraits.includes('beloved') ? 1.35 : 1;
+                      const romMult = nextSim.traits.includes('Romantic') ? 1.35 : 1;
+                      if (fDelta > 0) {
+                        fDelta = Math.round(fDelta * charismaBonus * warmMult * belovedMult);
+                      }
+                      if (rDelta > 0) {
+                        rDelta = Math.round(rDelta * charismaBonus * romMult * belovedMult);
+                      }
+                    }
                     const updatedRel = clampRelationship(targetContact.relationship + fDelta);
                     const updatedRom = clampRelationship((targetContact.romance ?? 0) + rDelta);
                     nextContacts = nextContacts.map((c) =>
@@ -3660,6 +4410,7 @@ export const useGameStore = create<GameStoreState>()(
                     } else if (
                       front.interactionId &&
                       DISH_SPAWNING_INTERACTION_IDS.has(front.interactionId) &&
+                      !nextSim.rewardTraits.includes('fresh_chef') &&
                       nextMesses.length < MAX_HOUSEHOLD_MESSES &&
                       Math.floor(newTotal + nextMesses.length) % 3 === 0
                     ) {
@@ -3686,17 +4437,36 @@ export const useGameStore = create<GameStoreState>()(
                   }
                 }
 
-                // Clean Home Object completion
+                // Clean / Repair / Upgrade / Mess maintenance completions + Handiness skill sync
+                const prevHandinessLevel = nextHandiness.level;
+                const handinessMult =
+                  front.kind === 'clean_object' ||
+                  front.kind === 'repair' ||
+                  front.kind === 'upgrade_object' ||
+                  front.kind === 'clean_mess'
+                    ? getCombinedSkillMultiplier(
+                        'handiness',
+                        nextSim.emotion,
+                        nextSim.emotionIntensity,
+                        nextSim.traits,
+                        nextSim.rewardTraits,
+                        hour,
+                      )
+                    : 1;
                 if (front.kind === 'clean_object' && front.targetObjectId) {
                   nextPlacedObjects = nextPlacedObjects.map((o) =>
                     o.instanceId === front.targetObjectId ? { ...o, cleanliness: 100 } : o,
                   );
-                  const { nextHandiness: updatedH, leveledUp } = awardHandinessXp(nextHandiness, 12);
+                  const cleanXp = Math.max(1, Math.round(12 * handinessMult));
+                  const { nextHandiness: updatedH, leveledUp } = awardHandinessXp(
+                    nextHandiness,
+                    cleanXp,
+                  );
                   nextHandiness = updatedH;
                   pushFeedback(
                     leveledUp
                       ? `Spotless! Handiness reached Lv ${nextHandiness.level}!`
-                      : 'Sparkling clean! (+12 Handiness XP)',
+                      : `Sparkling clean! (+${cleanXp} Handiness XP)`,
                     'positive',
                   );
                 }
@@ -3711,9 +4481,10 @@ export const useGameStore = create<GameStoreState>()(
                       : o,
                   );
                   const partsGain = nextHandiness.level >= MAX_HANDINESS_LEVEL ? 2 : 1;
+                  const repairXp = Math.max(1, Math.round(35 * handinessMult));
                   const { nextHandiness: updatedH, leveledUp } = awardHandinessXp(
                     nextHandiness,
-                    35,
+                    repairXp,
                     partsGain,
                   );
                   nextHandiness = updatedH;
@@ -3750,8 +4521,19 @@ export const useGameStore = create<GameStoreState>()(
                       upgrades: [...existing, front.upgradeId!],
                     };
                   });
-                  const { nextHandiness: updatedH, leveledUp } = awardHandinessXp(nextHandiness, 45);
+                  const upgradeXp = Math.max(1, Math.round(45 * handinessMult));
+                  const { nextHandiness: updatedH, leveledUp } = awardHandinessXp(
+                    nextHandiness,
+                    upgradeXp,
+                  );
                   nextHandiness = updatedH;
+                  nextSim = {
+                    ...nextSim,
+                    lifetimeStats: {
+                      ...nextSim.lifetimeStats,
+                      upgradesInstalled: nextSim.lifetimeStats.upgradesInstalled + 1,
+                    },
+                  };
                   pushFeedback(
                     leveledUp
                       ? `Installed ${upgradeDef?.shortLabel ?? 'Upgrade'}! Handiness Lv ${nextHandiness.level}!`
@@ -3763,9 +4545,44 @@ export const useGameStore = create<GameStoreState>()(
                 // Clean Floor Mess completion
                 if (front.kind === 'clean_mess' && front.targetMessId) {
                   nextMesses = nextMesses.filter((m) => m.id !== front.targetMessId);
-                  const { nextHandiness: updatedH } = awardHandinessXp(nextHandiness, 8);
+                  const messXp = Math.max(1, Math.round(8 * handinessMult));
+                  const { nextHandiness: updatedH } = awardHandinessXp(nextHandiness, messXp);
                   nextHandiness = updatedH;
                   pushFeedback('Mess cleaned up!', 'positive');
+                }
+
+                if (
+                  front.kind === 'clean_object' ||
+                  front.kind === 'repair' ||
+                  front.kind === 'upgrade_object' ||
+                  front.kind === 'clean_mess'
+                ) {
+                  nextSim = {
+                    ...nextSim,
+                    skills: {
+                      ...nextSim.skills,
+                      handiness: { level: nextHandiness.level, xp: nextHandiness.xp },
+                    },
+                  };
+                  if (nextHandiness.level > prevHandinessLevel) {
+                    sfx.play('level_up');
+                    const hProg = applyProgressionPass({
+                      sim: nextSim,
+                      placedObjects: nextPlacedObjects,
+                      contacts: nextContacts,
+                      unlockedHouseIds: nextUnlockedHouseIds,
+                      career: nextCareer,
+                      wantEvent: {
+                        kind: 'skill_level',
+                        skillId: 'handiness',
+                        level: nextHandiness.level,
+                      },
+                      seed: totalWhole + nextHandiness.level,
+                    });
+                    nextSim = hProg.nextSim;
+                    for (const t of hProg.toasts) pushFeedback(t.text, t.tone);
+                    for (const cue of hProg.sfxCues) sfx.play(cue);
+                  }
                 }
 
                 // Pay Bills at Mailbox completion
@@ -3801,6 +4618,7 @@ export const useGameStore = create<GameStoreState>()(
                         : `Household Bills Paid (-§${paid})`,
                       'positive',
                     );
+                    sfx.play('simoleons');
                   } else {
                     pushFeedback(`Need §${nextBills.amountDue} to pay bills`, 'negative');
                   }
@@ -3887,6 +4705,278 @@ export const useGameStore = create<GameStoreState>()(
                   }
                 }
 
+                // Moodlets, Crafted Works, Royalties & Wants/Aspirations on Action Completion
+                let completedMoodlets = nextSim.moodlets.filter(
+                  (m) => m.expiresAtSimMinute !== null,
+                );
+                const fallbackBoostMoodletId =
+                  !front.moodletDefId && front.emotionBoost
+                    ? front.emotionBoost === 'inspired'
+                      ? 'creative_flow'
+                      : front.emotionBoost === 'energized'
+                        ? 'runner_high'
+                        : front.emotionBoost === 'focused'
+                          ? 'in_the_zone'
+                          : front.emotionBoost === 'playful'
+                            ? 'funny_vibes'
+                            : front.emotionBoost === 'confident'
+                              ? 'smooth_talker'
+                              : front.emotionBoost === 'flirty'
+                                ? 'flirty_sparks'
+                                : front.emotionBoost === 'happy'
+                                  ? front.interactionId === 'sleep_night' ||
+                                    front.interactionId === 'take_nap'
+                                    ? 'well_rested'
+                                    : 'warm_chat'
+                                  : undefined
+                    : undefined;
+                const effectiveMoodletDefId = front.moodletDefId ?? fallbackBoostMoodletId;
+                if (effectiveMoodletDefId) {
+                  const durationOverride =
+                    front.skillId === 'fitness' && nextSim.traits.includes('Active')
+                      ? 240
+                      : undefined;
+                  completedMoodlets = upsertMoodlet(
+                    completedMoodlets,
+                    effectiveMoodletDefId,
+                    newTotal,
+                    durationOverride,
+                  );
+                }
+                if (
+                  front.interactionId &&
+                  DISH_SPAWNING_INTERACTION_IDS.has(front.interactionId) &&
+                  front.interactionId !== 'brew_latte'
+                ) {
+                  nextSim = {
+                    ...nextSim,
+                    lifetimeStats: {
+                      ...nextSim.lifetimeStats,
+                      mealsCooked: nextSim.lifetimeStats.mealsCooked + 1,
+                    },
+                  };
+                  if (nextSim.traits.includes('Foodie')) {
+                    completedMoodlets = upsertMoodlet(
+                      completedMoodlets,
+                      'foodie_delight',
+                      newTotal,
+                    );
+                  }
+                  if (nextSim.rewardTraits.includes('fresh_chef')) {
+                    completedMoodlets = upsertMoodlet(
+                      completedMoodlets,
+                      'gourmet_masterpiece',
+                      newTotal,
+                    );
+                  }
+                }
+                if (
+                  nextSim.traits.includes('Neat') &&
+                  (front.kind === 'clean_object' ||
+                    front.kind === 'clean_mess' ||
+                    front.kind === 'repair' ||
+                    front.kind === 'upgrade_object')
+                ) {
+                  completedMoodlets = upsertMoodlet(completedMoodlets, 'clean_home', newTotal);
+                }
+                if (
+                  nextSim.traits.includes('Creative') &&
+                  (front.skillId === 'painting' || front.skillId === 'writing')
+                ) {
+                  completedMoodlets = upsertMoodlet(
+                    completedMoodlets,
+                    'trait_creative_spark',
+                    newTotal,
+                  );
+                }
+                if (
+                  nextSim.traits.includes('Cheerful') &&
+                  (front.kind === 'social_npc' || front.interactionId === 'social_call_chat')
+                ) {
+                  completedMoodlets = upsertMoodlet(
+                    completedMoodlets,
+                    'trait_cheerful_glow',
+                    newTotal,
+                  );
+                }
+
+                // Crafted Easel Paintings, Published Books, Indie Apps & Freelance Gigs
+                if (front.craftOutcome === 'painting' && front.targetObjectId) {
+                  const art = createPaintingArt({
+                    style: front.craftStyle ?? 'classic',
+                    skillLevel: nextSim.skills.painting.level,
+                    emotion: nextSim.emotion,
+                    intensity: nextSim.emotionIntensity,
+                    traits: nextSim.traits,
+                    rewardTraits: nextSim.rewardTraits,
+                    seed:
+                      totalWhole +
+                      Math.round(nextFunds) +
+                      nextSim.lifetimeStats.paintingsFinished * 17,
+                  });
+                  nextPlacedObjects = nextPlacedObjects.map((o) =>
+                    o.instanceId === front.targetObjectId ? { ...o, canvasArt: art } : o,
+                  );
+                  if (art.quality === 'masterpiece' || art.quality === 'excellent') {
+                    completedMoodlets = upsertMoodlet(
+                      completedMoodlets,
+                      'masterpiece_pride',
+                      newTotal,
+                    );
+                    const artPost = createSocialPost({
+                      id: nextId('post'),
+                      authorName: nextSim.name,
+                      authorColor: nextSim.appearance.topColor,
+                      text: `Just finished a ${art.quality} painting: "${art.title}" (§${art.value}) on my studio easel!`,
+                      clock: nextClock,
+                      tag: 'lifestyle',
+                    });
+                    nextSocialFeed = [artPost, ...nextSocialFeed].slice(0, 18);
+                  }
+                  nextSim = {
+                    ...nextSim,
+                    lifetimeStats: {
+                      ...nextSim.lifetimeStats,
+                      paintingsFinished: nextSim.lifetimeStats.paintingsFinished + 1,
+                    },
+                  };
+                  pushFeedback(
+                    `Finished ${art.quality === 'masterpiece' ? 'Masterpiece ' : ''}"${art.title}" (§${art.value}) — Tap Easel to Sell!`,
+                    'positive',
+                  );
+                  sfx.play(art.quality === 'masterpiece' ? 'aspiration' : 'level_up');
+                } else if (front.craftOutcome === 'book') {
+                  const bookWork = createRoyaltyWork({
+                    id: nextId('roy'),
+                    kind: 'book',
+                    style: front.craftStyle ?? 'short_story',
+                    skillLevel: nextSim.skills.writing.level,
+                    emotion: nextSim.emotion,
+                    intensity: nextSim.emotionIntensity,
+                    traits: nextSim.traits,
+                    rewardTraits: nextSim.rewardTraits,
+                    currentDay: day,
+                    seed: totalWhole + nextSim.lifetimeStats.booksPublished * 23,
+                  });
+                  const advanceFee = Math.round(bookWork.dailyPayout * 1.15);
+                  nextFunds += advanceFee;
+                  nextSim = {
+                    ...nextSim,
+                    royalties: [bookWork, ...nextSim.royalties].slice(0, 12),
+                    lifetimeStats: {
+                      ...nextSim.lifetimeStats,
+                      booksPublished: nextSim.lifetimeStats.booksPublished + 1,
+                      royaltiesEarned: nextSim.lifetimeStats.royaltiesEarned + advanceFee,
+                    },
+                  };
+                  pushFeedback(
+                    `Published "${bookWork.title}"! +§${advanceFee} advance & §${bookWork.dailyPayout}/day royalties`,
+                    'positive',
+                  );
+                  sfx.play('simoleons');
+                } else if (front.craftOutcome === 'app') {
+                  const appWork = createRoyaltyWork({
+                    id: nextId('roy'),
+                    kind: 'app',
+                    skillLevel: nextSim.skills.programming.level,
+                    emotion: nextSim.emotion,
+                    intensity: nextSim.emotionIntensity,
+                    traits: nextSim.traits,
+                    rewardTraits: nextSim.rewardTraits,
+                    currentDay: day,
+                    seed: totalWhole + nextSim.lifetimeStats.appsPublished * 31,
+                  });
+                  const launchBonus = Math.round(appWork.dailyPayout * 1.25);
+                  nextFunds += launchBonus;
+                  nextSim = {
+                    ...nextSim,
+                    royalties: [appWork, ...nextSim.royalties].slice(0, 12),
+                    lifetimeStats: {
+                      ...nextSim.lifetimeStats,
+                      appsPublished: nextSim.lifetimeStats.appsPublished + 1,
+                      royaltiesEarned: nextSim.lifetimeStats.royaltiesEarned + launchBonus,
+                    },
+                  };
+                  pushFeedback(
+                    `Shipped App "${appWork.title}"! +§${launchBonus} launch & §${appWork.dailyPayout}/day royalties`,
+                    'positive',
+                  );
+                  sfx.play('simoleons');
+                } else if (front.craftOutcome === 'freelance') {
+                  const pay = computeFreelancePay(
+                    nextSim.skills.programming.level,
+                    nextSim.emotion,
+                    nextSim.rewardTraits,
+                  );
+                  nextFunds += pay;
+                  pushFeedback(`Freelance Bug Fix Paid +§${pay}!`, 'positive');
+                  sfx.play('simoleons');
+                }
+
+                nextSim = {
+                  ...nextSim,
+                  moodlets: completedMoodlets,
+                  emotionBoost: boost,
+                };
+
+                const primaryWantEvent: WantEvent | undefined =
+                  front.kind === 'clean_object' ||
+                  front.kind === 'clean_mess' ||
+                  front.kind === 'repair'
+                    ? { kind: 'clean_or_repair' }
+                    : front.interactionId
+                      ? { kind: 'interaction', interactionId: front.interactionId }
+                      : undefined;
+                const compProg = applyProgressionPass({
+                  sim: nextSim,
+                  placedObjects: nextPlacedObjects,
+                  contacts: nextContacts,
+                  unlockedHouseIds: nextUnlockedHouseIds,
+                  career: nextCareer,
+                  wantEvent: primaryWantEvent,
+                  seed: totalWhole + day,
+                });
+                nextSim = compProg.nextSim;
+                for (const t of compProg.toasts) pushFeedback(t.text, t.tone);
+                for (const cue of compProg.sfxCues) sfx.play(cue);
+
+                if (
+                  front.craftOutcome === 'painting' ||
+                  front.craftOutcome === 'book' ||
+                  front.craftOutcome === 'app'
+                ) {
+                  const craftProg = applyProgressionPass({
+                    sim: nextSim,
+                    placedObjects: nextPlacedObjects,
+                    contacts: nextContacts,
+                    unlockedHouseIds: nextUnlockedHouseIds,
+                    career: nextCareer,
+                    wantEvent: { kind: 'craft', craftType: front.craftOutcome },
+                    seed: totalWhole + day + 7,
+                  });
+                  nextSim = craftProg.nextSim;
+                  for (const t of craftProg.toasts) pushFeedback(t.text, t.tone);
+                  for (const cue of craftProg.sfxCues) sfx.play(cue);
+                }
+
+                if (
+                  front.kind === 'social_npc' ||
+                  front.interactionId === 'social_call_chat'
+                ) {
+                  const socialProg = applyProgressionPass({
+                    sim: nextSim,
+                    placedObjects: nextPlacedObjects,
+                    contacts: nextContacts,
+                    unlockedHouseIds: nextUnlockedHouseIds,
+                    career: nextCareer,
+                    wantEvent: { kind: 'social_any' },
+                    seed: totalWhole + day + 19,
+                  });
+                  nextSim = socialProg.nextSim;
+                  for (const t of socialProg.toasts) pushFeedback(t.text, t.tone);
+                  for (const cue of socialProg.sfxCues) sfx.play(cue);
+                }
+
                 const preparedNext = preparePathForFrontAction(
                   rest,
                   nextSim,
@@ -3903,7 +4993,6 @@ export const useGameStore = create<GameStoreState>()(
                   pose: 'idle',
                   activeObjectId: null,
                   activeProp: null,
-                  emotionBoost: boost,
                 };
               } else {
                 nextQueue = [{ ...front, elapsedSimMinutes: updatedElapsed }, ...rest];
@@ -4038,7 +5127,14 @@ export const useGameStore = create<GameStoreState>()(
             x: nextSim.tileX,
             z: nextSim.tileZ,
           });
-          const nextEmotion = computeEmotion(nextNeeds, nextSim.emotionBoost, newTotal, envPenalty);
+          const emotionEval = evaluateEmotionState(
+            nextNeeds,
+            nextSim.moodlets,
+            newTotal,
+            envPenalty,
+            nextBills,
+            nextSim.traits,
+          );
 
           return {
             clock: nextClock,
@@ -4066,7 +5162,9 @@ export const useGameStore = create<GameStoreState>()(
             sim: {
               ...nextSim,
               needs: nextNeeds,
-              emotion: nextEmotion,
+              emotion: emotionEval.emotion,
+              emotionIntensity: emotionEval.intensity,
+              moodlets: emotionEval.activeMoodlets,
             },
           };
         });
@@ -4310,24 +5408,44 @@ export const useGameStore = create<GameStoreState>()(
 
           const remainingMesses = state.messes.filter((m) => !occupiedSet.has(`${m.tileX},${m.tileZ}`));
           const remainingMessIds = new Set(remainingMesses.map((m) => m.id));
+          const nextPlaced = [...state.placedObjects, newObj];
+          const prog = applyProgressionPass({
+            sim: state.sim,
+            placedObjects: nextPlaced,
+            contacts: state.contacts,
+            unlockedHouseIds: state.unlockedHouseIds,
+            career: state.career,
+            wantEvent: { kind: 'buy_catalog', catalogId: sel.catalogId },
+            seed: Math.round(state.clock.totalMinutes) + nextPlaced.length,
+          });
+          sfx.play('simoleons');
+          for (const cue of prog.sfxCues) sfx.play(cue);
+          const placementFeedbacks: FloatingFeedback[] = [
+            ...state.feedbacks,
+            {
+              id: nextId('fb'),
+              text: `Placed ${item.name} (-§${item.price})`,
+              tone: 'info' as const,
+              createdAt: Date.now(),
+            },
+            ...prog.toasts.map((t) => ({
+              id: nextId('fb'),
+              text: t.text,
+              tone: t.tone,
+              createdAt: Date.now(),
+            })),
+          ].slice(-4);
           set({
             funds: state.funds - item.price,
-            placedObjects: [...state.placedObjects, newObj],
+            sim: prog.nextSim,
+            placedObjects: nextPlaced,
             messes: remainingMesses,
             actionQueue: state.actionQueue.filter(
               (a) => a.kind !== 'clean_mess' || !a.targetMessId || remainingMessIds.has(a.targetMessId),
             ),
             npcs: nextNpcs,
             buildSelection: null,
-            feedbacks: [
-              ...state.feedbacks.slice(-3),
-              {
-                id: nextId('fb'),
-                text: `Placed ${item.name} (-§${item.price})`,
-                tone: 'info',
-                createdAt: Date.now(),
-              },
-            ],
+            feedbacks: placementFeedbacks,
           });
           return true;
         }
@@ -4407,14 +5525,38 @@ export const useGameStore = create<GameStoreState>()(
         if (!item) return false;
         const soldObj = state.placedObjects.find((o) => o.instanceId === sel.movingInstanceId);
         const upgradeBonus = (soldObj?.upgrades?.length ?? 0) > 0 ? 1.1 : 1;
-        const refund = Math.round(item.price * 0.8 * upgradeBonus);
+        const baseRefund = Math.round(item.price * 0.8 * upgradeBonus);
+        const canvasRefund = soldObj?.canvasArt?.value ?? 0;
+        const refund = baseRefund + canvasRefund;
         const remainingObjects = state.placedObjects.filter(
           (o) => o.instanceId !== sel.movingInstanceId,
         );
         const wasUsingSold = state.sim.activeObjectId === sel.movingInstanceId;
-        const nextSim = wasUsingSold
+        let nextSim: SimState = wasUsingSold
           ? { ...state.sim, pose: 'idle' as const, activeObjectId: null, activeProp: null }
           : state.sim;
+        const extraToasts: Array<{ text: string; tone: FloatingFeedback['tone'] }> = [];
+        if (canvasRefund > 0) {
+          nextSim = {
+            ...nextSim,
+            lifetimeStats: {
+              ...nextSim.lifetimeStats,
+              paintingEarnings: nextSim.lifetimeStats.paintingEarnings + canvasRefund,
+            },
+          };
+          const prog = applyProgressionPass({
+            sim: nextSim,
+            placedObjects: remainingObjects,
+            contacts: state.contacts,
+            unlockedHouseIds: state.unlockedHouseIds,
+            career: state.career,
+            seed: Math.floor(state.clock.totalMinutes) + canvasRefund,
+          });
+          nextSim = prog.nextSim;
+          extraToasts.push(...prog.toasts);
+          prog.sfxCues.forEach((c) => sfx.play(c));
+        }
+        sfx.play('simoleons');
         const nextNpcs = state.npcs.map((n) =>
           n.activeObjectId === sel.movingInstanceId || n.pendingObjectId === sel.movingInstanceId
             ? {
@@ -4441,6 +5583,11 @@ export const useGameStore = create<GameStoreState>()(
           nextNpcs,
         );
 
+        const feedbackText =
+          canvasRefund > 0
+            ? `Sold ${item.name} (+§${refund}, incl. + Canvas §${canvasRefund})`
+            : `Sold ${item.name} (+§${refund})`;
+
         set({
           funds: state.funds + refund,
           placedObjects: remainingObjects,
@@ -4449,14 +5596,20 @@ export const useGameStore = create<GameStoreState>()(
           actionQueue: nextQueue,
           buildSelection: null,
           feedbacks: [
-            ...state.feedbacks.slice(-3),
+            ...state.feedbacks,
             {
               id: nextId('fb'),
-              text: `Sold ${item.name} (+§${refund})`,
-              tone: 'positive',
+              text: feedbackText,
+              tone: 'positive' as const,
               createdAt: Date.now(),
             },
-          ],
+            ...extraToasts.map((t) => ({
+              id: nextId('fb'),
+              text: t.text,
+              tone: t.tone,
+              createdAt: Date.now(),
+            })),
+          ].slice(-4),
         });
         return true;
       },
@@ -4469,6 +5622,7 @@ export const useGameStore = create<GameStoreState>()(
         const freshNpcs = createInitialNpcWorldStates(freshContacts);
         syncRuntimeToTile(initialSim.tileX, initialSim.tileZ, initialSim.facingAngle);
         syncAllNpcsRuntime(freshNpcs);
+        sfx.setEnabled(true);
         set({
           mode: 'live',
           wallMode: 'cutaway',
@@ -4477,6 +5631,7 @@ export const useGameStore = create<GameStoreState>()(
           phoneApp: 'home',
           phoneCaseId: 'coastal_mint',
           phoneHasBadge: false,
+          soundEnabled: true,
           contacts: freshContacts,
           socialFeed: createInitialSocialFeed(),
           unlockedHouseIds: [],
@@ -4530,6 +5685,7 @@ export const useGameStore = create<GameStoreState>()(
         wallMode: state.wallMode,
         graphicsQuality: state.graphicsQuality,
         freeWill: state.freeWill,
+        soundEnabled: state.soundEnabled,
         clock: state.clock,
         funds: state.funds,
         phoneCaseId: state.phoneCaseId,
@@ -4555,6 +5711,10 @@ export const useGameStore = create<GameStoreState>()(
         if (!state.graphicsQuality) {
           state.graphicsQuality = 'high';
         }
+        if (typeof state.soundEnabled !== 'boolean') {
+          state.soundEnabled = true;
+        }
+        sfx.setEnabled(state.soundEnabled);
         if (!state.phoneCaseId) {
           state.phoneCaseId = 'coastal_mint';
         }
@@ -4610,13 +5770,101 @@ export const useGameStore = create<GameStoreState>()(
           state.sim.awayAtWork = false;
           state.sim.speechBubble = null;
 
+          // Backfill Milestone 5 emotion intensity, moodlets, skills, traits & aspirations
+          const validTraitSet = new Set(Object.keys(TRAITS_DATA) as TraitId[]);
+          const filteredTraits = (Array.isArray(state.sim.traits) ? state.sim.traits : []).filter(
+            (t): t is TraitId => validTraitSet.has(t as TraitId),
+          );
+          const uniqueTraits: TraitId[] = [];
+          for (const t of filteredTraits) {
+            if (!uniqueTraits.includes(t)) uniqueTraits.push(t);
+          }
+          const fallbackPool: TraitId[] = ['Creative', 'Foodie', 'Warmhearted', 'Genius', 'Active'];
+          for (const fallbackTrait of fallbackPool) {
+            if (uniqueTraits.length >= 3) break;
+            if (!uniqueTraits.includes(fallbackTrait)) uniqueTraits.push(fallbackTrait);
+          }
+          state.sim.traits = uniqueTraits.slice(0, 3);
+
+          if (!state.sim.emotionIntensity) {
+            state.sim.emotionIntensity = 'normal';
+          }
+          if (!Array.isArray(state.sim.moodlets)) {
+            state.sim.moodlets = [];
+          }
+          const handinessLv = state.handiness?.level ?? 1;
+          const handinessXp = state.handiness?.xp ?? 0;
+          const baseSkills = createInitialSkills(handinessLv, handinessXp);
+          state.sim.skills = {
+            ...baseSkills,
+            ...(state.sim.skills ?? {}),
+            handiness: { level: handinessLv, xp: handinessXp },
+          };
+          if (!Array.isArray(state.sim.rewardTraits)) {
+            state.sim.rewardTraits = [];
+          }
+          if (typeof state.sim.satisfactionPoints !== 'number') {
+            state.sim.satisfactionPoints = 0;
+          }
+          const baseAspiration = createInitialAspirationState('master_chef');
+          if (!state.sim.aspiration || !state.sim.aspiration.activeId) {
+            state.sim.aspiration = baseAspiration;
+          } else {
+            state.sim.aspiration = {
+              activeId: state.sim.aspiration.activeId,
+              stageByAspiration: {
+                ...baseAspiration.stageByAspiration,
+                ...(state.sim.aspiration.stageByAspiration ?? {}),
+              },
+              completedObjectiveIds: Array.isArray(state.sim.aspiration.completedObjectiveIds)
+                ? state.sim.aspiration.completedObjectiveIds
+                : [],
+              completedAspirationIds: Array.isArray(state.sim.aspiration.completedAspirationIds)
+                ? state.sim.aspiration.completedAspirationIds
+                : [],
+            };
+          }
+          if (!Array.isArray(state.sim.wants) || state.sim.wants.length === 0) {
+            state.sim.wants = generateWants(
+              {
+                emotion: state.sim.emotion ?? 'fine',
+                traits: state.sim.traits,
+                placedObjects: state.placedObjects ?? [],
+              },
+              [],
+              state.clock?.day ?? 1,
+            );
+          }
+          if (!Array.isArray(state.sim.royalties)) {
+            state.sim.royalties = [];
+          }
+          if (typeof state.sim.lastRoyaltyDay !== 'number') {
+            state.sim.lastRoyaltyDay = state.clock?.day ?? 1;
+          }
+          const rawStats = state.sim.lifetimeStats;
+          state.sim.lifetimeStats = {
+            ...createInitialLifetimeStats(),
+            ...(rawStats ?? {}),
+            visitedHouseIds: Array.isArray(rawStats?.visitedHouseIds)
+              ? [...rawStats.visitedHouseIds]
+              : [],
+          };
+
           // If Maya saved while visiting a neighbor house, keep that house unlocked so she isn't trapped
           const currentHouse = getNeighborHouseContainingTile({
             x: state.sim.tileX,
             z: state.sim.tileZ,
           });
-          if (currentHouse && !state.unlockedHouseIds.includes(currentHouse.id)) {
-            state.unlockedHouseIds = [...state.unlockedHouseIds, currentHouse.id];
+          if (currentHouse) {
+            if (!state.unlockedHouseIds.includes(currentHouse.id)) {
+              state.unlockedHouseIds = [...state.unlockedHouseIds, currentHouse.id];
+            }
+            if (!state.sim.lifetimeStats.visitedHouseIds.includes(currentHouse.id)) {
+              state.sim.lifetimeStats.visitedHouseIds = [
+                ...state.sim.lifetimeStats.visitedHouseIds,
+                currentHouse.id,
+              ];
+            }
           }
 
           // Backfill Bedroom Dresser & Arch Mirror if missing and their tiles are unobstructed

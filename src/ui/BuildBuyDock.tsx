@@ -8,6 +8,7 @@ export function BuildBuyDock() {
   const mode = useGameStore((s) => s.mode);
   const funds = useGameStore((s) => s.funds);
   const buildSelection = useGameStore((s) => s.buildSelection);
+  const placedObjects = useGameStore((s) => s.placedObjects);
 
   const startBuildItem = useGameStore((s) => s.startBuildItem);
   const rotateBuildSelection = useGameStore((s) => s.rotateBuildSelection);
@@ -25,7 +26,15 @@ export function BuildBuyDock() {
       : CATALOG_ITEMS.filter((item) => item.category === category);
 
   const selectedItem = buildSelection ? CATALOG_BY_ID[buildSelection.catalogId] : null;
-  const refundPrice = selectedItem ? Math.round(selectedItem.price * 0.8) : 0;
+  const movingObj =
+    buildSelection?.mode === 'move_existing' && buildSelection.movingInstanceId
+      ? placedObjects.find((o) => o.instanceId === buildSelection.movingInstanceId)
+      : null;
+  const upgradeBonus = (movingObj?.upgrades?.length ?? 0) > 0 ? 1.1 : 1;
+  const canvasValue = movingObj?.canvasArt?.value ?? 0;
+  const refundPrice = selectedItem
+    ? Math.round(selectedItem.price * 0.8 * upgradeBonus) + canvasValue
+    : 0;
 
   return (
     <>

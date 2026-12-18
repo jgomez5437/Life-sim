@@ -23,7 +23,7 @@ export const CAREERS: CareerDef[] = [
           label: 'Prepare a fresh meal',
           hint: 'Use the Fridge or Range Stove',
           targetCount: 1,
-          matchingInteractionIds: ['garden_salad', 'cook_pasta', 'bake_pancakes'],
+          matchingInteractionIds: ['garden_salad', 'cook_pasta', 'bake_pancakes', 'avocado_toast', 'herb_salmon', 'truffle_risotto', 'protein_plate'],
         },
       },
       {
@@ -38,9 +38,9 @@ export const CAREERS: CareerDef[] = [
         dailyTask: {
           id: 'cul_line_cook',
           label: 'Cook a hot dish on the stove',
-          hint: 'Cook Basil Pasta or Flip Berry Pancakes',
+          hint: 'Cook Basil Pasta, Berry Pancakes, or gourmet recipes',
           targetCount: 1,
-          matchingInteractionIds: ['cook_pasta', 'bake_pancakes'],
+          matchingInteractionIds: ['cook_pasta', 'bake_pancakes', 'avocado_toast', 'herb_salmon', 'truffle_risotto', 'protein_plate'],
         },
       },
       {
@@ -57,7 +57,7 @@ export const CAREERS: CareerDef[] = [
           label: 'Craft coffee & stove recipe',
           hint: 'Brew an Oat Latte or cook on the Stove',
           targetCount: 2,
-          matchingInteractionIds: ['brew_latte', 'cook_pasta', 'bake_pancakes'],
+          matchingInteractionIds: ['brew_latte', 'cook_pasta', 'bake_pancakes', 'avocado_toast', 'herb_salmon', 'truffle_risotto'],
         },
       },
       {
@@ -74,7 +74,7 @@ export const CAREERS: CareerDef[] = [
           label: 'Test two gourmet dishes',
           hint: 'Cook twice on the Sunbeam Range Stove',
           targetCount: 2,
-          matchingInteractionIds: ['cook_pasta', 'bake_pancakes'],
+          matchingInteractionIds: ['cook_pasta', 'bake_pancakes', 'avocado_toast', 'herb_salmon', 'truffle_risotto'],
         },
       },
       {
@@ -91,7 +91,7 @@ export const CAREERS: CareerDef[] = [
           label: 'Perfect signature menu',
           hint: 'Cook on Stove or brew an Oat Latte',
           targetCount: 2,
-          matchingInteractionIds: ['cook_pasta', 'bake_pancakes', 'brew_latte'],
+          matchingInteractionIds: ['cook_pasta', 'bake_pancakes', 'herb_salmon', 'truffle_risotto', 'brew_latte'],
         },
       },
     ],
@@ -99,9 +99,9 @@ export const CAREERS: CareerDef[] = [
       {
         id: 'wfh_cul_stove',
         label: 'Develop a home recipe',
-        hint: 'Cook Basil Pasta or Berry Pancakes on Stove',
+        hint: 'Cook Basil Pasta, Berry Pancakes, or gourmet dish on Stove',
         targetCount: 1,
-        matchingInteractionIds: ['cook_pasta', 'bake_pancakes'],
+        matchingInteractionIds: ['cook_pasta', 'bake_pancakes', 'avocado_toast', 'herb_salmon', 'truffle_risotto'],
       },
       {
         id: 'wfh_cul_coffee',
@@ -211,9 +211,9 @@ export const CAREERS: CareerDef[] = [
         dailyTask: {
           id: 'tech_qa',
           label: 'Playtest a game build',
-          hint: 'Play Co-op Game on TV or Blicblock Mobile',
+          hint: 'Play Co-op Game on TV, Blicblock Mobile, or Code at Desk',
           targetCount: 1,
-          matchingInteractionIds: ['play_console', 'play_blicblock'],
+          matchingInteractionIds: ['play_console', 'play_blicblock', 'practice_coding', 'freelance_bugfix'],
         },
       },
       {
@@ -227,10 +227,10 @@ export const CAREERS: CareerDef[] = [
         idealEmotion: 'energized',
         dailyTask: {
           id: 'tech_dev',
-          label: 'Sync with dev team',
-          hint: 'Video Call at Table or playtest on TV/Phone',
+          label: 'Sync or code with dev team',
+          hint: 'Video Call, TV/Phone games, or Code at Desk',
           targetCount: 1,
-          matchingInteractionIds: ['video_chat_table', 'play_console', 'play_blicblock'],
+          matchingInteractionIds: ['video_chat_table', 'play_console', 'play_blicblock', 'practice_coding', 'freelance_bugfix', 'build_indie_app'],
         },
       },
       {
@@ -245,9 +245,9 @@ export const CAREERS: CareerDef[] = [
         dailyTask: {
           id: 'tech_arch',
           label: 'Fuel up & review specs',
-          hint: 'Brew Oat Latte or Sketch & Journal at Table',
+          hint: 'Brew Latte, Journal, or Code at Desk',
           targetCount: 2,
-          matchingInteractionIds: ['brew_latte', 'journal_sketch', 'video_chat_table'],
+          matchingInteractionIds: ['brew_latte', 'journal_sketch', 'video_chat_table', 'practice_coding', 'freelance_bugfix', 'build_indie_app'],
         },
       },
       {
@@ -261,10 +261,10 @@ export const CAREERS: CareerDef[] = [
         idealEmotion: 'energized',
         dailyTask: {
           id: 'tech_lead',
-          label: 'Host product standup',
-          hint: 'Video Call at Table or Chat via Phone',
+          label: 'Host product standup or ship code',
+          hint: 'Video Call, Chat via Phone, or Ship Indie App',
           targetCount: 2,
-          matchingInteractionIds: ['video_chat_table', 'social_video_chat', 'social_call_chat'],
+          matchingInteractionIds: ['video_chat_table', 'social_video_chat', 'social_call_chat', 'freelance_bugfix', 'build_indie_app'],
         },
       },
       {
@@ -279,19 +279,19 @@ export const CAREERS: CareerDef[] = [
         dailyTask: {
           id: 'tech_chief',
           label: 'Prototype next hit release',
-          hint: 'Play Co-op Game, Blicblock, or Journal',
+          hint: 'Play Co-op Game, Blicblock, Journal, or Code at Desk',
           targetCount: 2,
-          matchingInteractionIds: ['play_console', 'play_blicblock', 'journal_sketch'],
+          matchingInteractionIds: ['play_console', 'play_blicblock', 'journal_sketch', 'practice_coding', 'build_indie_app'],
         },
       },
     ],
     wfhTaskPool: [
       {
         id: 'wfh_tech_playtest',
-        label: 'QA test gameplay loop',
-        hint: 'Play Co-op Game on TV or Blicblock Mobile',
+        label: 'QA test or code build',
+        hint: 'Play Co-op Game, Blicblock Mobile, or Code at Desk',
         targetCount: 1,
-        matchingInteractionIds: ['play_console', 'play_blicblock'],
+        matchingInteractionIds: ['play_console', 'play_blicblock', 'practice_coding', 'freelance_bugfix', 'build_indie_app'],
       },
       {
         id: 'wfh_tech_standup',
@@ -302,10 +302,10 @@ export const CAREERS: CareerDef[] = [
       },
       {
         id: 'wfh_tech_fuel',
-        label: 'Draft architecture notes',
-        hint: 'Sketch & Journal at Dining Table or Brew Latte',
+        label: 'Draft architecture or code specs',
+        hint: 'Journal, Brew Latte, or Code at Desk',
         targetCount: 1,
-        matchingInteractionIds: ['journal_sketch', 'brew_latte'],
+        matchingInteractionIds: ['journal_sketch', 'brew_latte', 'practice_coding', 'build_indie_app'],
       },
     ],
     chanceCards: [
@@ -377,10 +377,10 @@ export const CAREERS: CareerDef[] = [
         idealEmotion: 'inspired',
         dailyTask: {
           id: 'paint_sketch',
-          label: 'Sketch composition ideas',
-          hint: 'Sketch & Journal at the Dining Table',
+          label: 'Sketch or paint study',
+          hint: 'Paint on an Easel or Sketch at the Dining Table',
           targetCount: 1,
-          matchingInteractionIds: ['journal_sketch'],
+          matchingInteractionIds: ['journal_sketch', 'paint_classic', 'paint_pop_art', 'paint_impressionism', 'paint_flirty', 'paint_confident'],
         },
       },
       {
@@ -394,10 +394,10 @@ export const CAREERS: CareerDef[] = [
         idealEmotion: 'inspired',
         dailyTask: {
           id: 'paint_share',
-          label: 'Share art inspiration online',
-          hint: 'Scroll Simstagram or Take Glam Selfie',
+          label: 'Paint or share art online',
+          hint: 'Paint on an Easel, Simstagram, or Take Glam Selfie',
           targetCount: 1,
-          matchingInteractionIds: ['browse_simstagram', 'take_selfie'],
+          matchingInteractionIds: ['browse_simstagram', 'take_selfie', 'paint_classic', 'paint_pop_art', 'paint_impressionism'],
         },
       },
       {
@@ -411,10 +411,10 @@ export const CAREERS: CareerDef[] = [
         idealEmotion: 'inspired',
         dailyTask: {
           id: 'paint_mural',
-          label: 'Study color & foliage',
-          hint: 'Mist & Admire Plant or Sketch at Table',
+          label: 'Study color or paint canvas',
+          hint: 'Paint on Easel, Admire Plant, or Sketch at Table',
           targetCount: 2,
-          matchingInteractionIds: ['admire_plant', 'journal_sketch'],
+          matchingInteractionIds: ['admire_plant', 'journal_sketch', 'paint_classic', 'paint_pop_art', 'paint_impressionism', 'paint_flirty', 'paint_confident'],
         },
       },
       {
@@ -428,10 +428,10 @@ export const CAREERS: CareerDef[] = [
         idealEmotion: 'inspired',
         dailyTask: {
           id: 'paint_gallery',
-          label: 'Curate portfolio looks',
-          hint: 'Sketch at Table or Practice Confidence at Mirror',
+          label: 'Create or curate studio looks',
+          hint: 'Paint on Easel, Sketch, or Practice Confidence',
           targetCount: 2,
-          matchingInteractionIds: ['journal_sketch', 'confidence_pose', 'freshen_outfit'],
+          matchingInteractionIds: ['journal_sketch', 'confidence_pose', 'freshen_outfit', 'paint_classic', 'paint_pop_art', 'paint_impressionism', 'paint_flirty', 'paint_confident'],
         },
       },
       {
@@ -446,19 +446,19 @@ export const CAREERS: CareerDef[] = [
         dailyTask: {
           id: 'paint_master',
           label: 'Gather daily creative spark',
-          hint: 'Sketch at Table, Read Novel, or Simstagram',
+          hint: 'Paint on Easel, Sketch, Read Novel, or Simstagram',
           targetCount: 2,
-          matchingInteractionIds: ['journal_sketch', 'read_novel', 'browse_simstagram'],
+          matchingInteractionIds: ['journal_sketch', 'read_novel', 'browse_simstagram', 'paint_classic', 'paint_pop_art', 'paint_impressionism', 'paint_flirty', 'paint_confident'],
         },
       },
     ],
     wfhTaskPool: [
       {
         id: 'wfh_paint_sketch',
-        label: 'Draft watercolor thumbnails',
-        hint: 'Sketch & Journal at Dining Table',
+        label: 'Draft watercolor or canvas piece',
+        hint: 'Paint on an Easel or Sketch at Dining Table',
         targetCount: 1,
-        matchingInteractionIds: ['journal_sketch'],
+        matchingInteractionIds: ['journal_sketch', 'paint_classic', 'paint_pop_art', 'paint_impressionism'],
       },
       {
         id: 'wfh_paint_simstagram',
@@ -544,10 +544,10 @@ export const CAREERS: CareerDef[] = [
         idealEmotion: 'inspired',
         dailyTask: {
           id: 'write_read',
-          label: 'Read for research',
-          hint: 'Read Cozy Novel at the Bookshelf',
+          label: 'Read or practice writing',
+          hint: 'Read Cozy Novel or Write at a Laptop Desk',
           targetCount: 1,
-          matchingInteractionIds: ['read_novel'],
+          matchingInteractionIds: ['read_novel', 'practice_writing', 'write_short_story', 'write_coastal_novel'],
         },
       },
       {
@@ -561,10 +561,10 @@ export const CAREERS: CareerDef[] = [
         idealEmotion: 'inspired',
         dailyTask: {
           id: 'write_draft',
-          label: 'Outline fresh copy',
-          hint: 'Sketch & Journal at Dining Table',
+          label: 'Outline or draft fresh copy',
+          hint: 'Journal at Table or Write at a Laptop Desk',
           targetCount: 1,
-          matchingInteractionIds: ['journal_sketch'],
+          matchingInteractionIds: ['journal_sketch', 'practice_writing', 'write_short_story', 'write_coastal_novel'],
         },
       },
       {
@@ -578,10 +578,10 @@ export const CAREERS: CareerDef[] = [
         idealEmotion: 'inspired',
         dailyTask: {
           id: 'write_interview',
-          label: 'Research & interview',
-          hint: 'Read Novel or Call a Friend on Phone',
+          label: 'Research, write, or interview',
+          hint: 'Read Novel, Write at Desk, or Call a Friend',
           targetCount: 2,
-          matchingInteractionIds: ['read_novel', 'call_friend', 'social_call_chat', 'social_gossip'],
+          matchingInteractionIds: ['read_novel', 'call_friend', 'social_call_chat', 'social_gossip', 'practice_writing', 'write_short_story', 'write_coastal_novel'],
         },
       },
       {
@@ -596,9 +596,9 @@ export const CAREERS: CareerDef[] = [
         dailyTask: {
           id: 'write_chapters',
           label: 'Draft chapters with coffee',
-          hint: 'Journal at Table, Read Novel, or Brew Latte',
+          hint: 'Write at Desk, Journal, Read Novel, or Brew Latte',
           targetCount: 2,
-          matchingInteractionIds: ['journal_sketch', 'read_novel', 'brew_latte'],
+          matchingInteractionIds: ['journal_sketch', 'read_novel', 'brew_latte', 'practice_writing', 'write_short_story', 'write_coastal_novel'],
         },
       },
       {
@@ -613,26 +613,26 @@ export const CAREERS: CareerDef[] = [
         dailyTask: {
           id: 'write_tour',
           label: 'Polish manuscript & promote',
-          hint: 'Read Novel, Journal, or Video Chat',
+          hint: 'Publish Book at Desk, Read Novel, Journal, or Video Chat',
           targetCount: 2,
-          matchingInteractionIds: ['read_novel', 'journal_sketch', 'video_chat_table'],
+          matchingInteractionIds: ['read_novel', 'journal_sketch', 'video_chat_table', 'write_short_story', 'write_coastal_novel'],
         },
       },
     ],
     wfhTaskPool: [
       {
         id: 'wfh_write_read',
-        label: 'Study narrative pacing',
-        hint: 'Read Cozy Novel at the Bookshelf',
+        label: 'Study pacing or write scene',
+        hint: 'Read Cozy Novel or Write at a Laptop Desk',
         targetCount: 1,
-        matchingInteractionIds: ['read_novel'],
+        matchingInteractionIds: ['read_novel', 'practice_writing', 'write_short_story'],
       },
       {
         id: 'wfh_write_journal',
         label: 'Draft 1,500 words',
-        hint: 'Sketch & Journal at Dining Table',
+        hint: 'Write at Laptop Desk or Journal at Dining Table',
         targetCount: 1,
-        matchingInteractionIds: ['journal_sketch'],
+        matchingInteractionIds: ['journal_sketch', 'practice_writing', 'write_short_story', 'write_coastal_novel'],
       },
       {
         id: 'wfh_write_coffee',
@@ -731,7 +731,7 @@ export const CAREERS: CareerDef[] = [
           label: 'Warm up friendly smile',
           hint: 'Mirror Pep Talk or Practice Confidence',
           targetCount: 1,
-          matchingInteractionIds: ['mirror_pep_talk', 'confidence_pose'],
+          matchingInteractionIds: ['mirror_pep_talk', 'confidence_pose', 'strum_guitar', 'serenade_jam'],
         },
       },
       {
@@ -746,9 +746,9 @@ export const CAREERS: CareerDef[] = [
         dailyTask: {
           id: 'bar_art',
           label: 'Brew & post latte art',
-          hint: 'Brew Oat Latte or Scroll Simstagram',
+          hint: 'Brew Oat Latte, Simstagram, or Strum Guitar',
           targetCount: 2,
-          matchingInteractionIds: ['brew_latte', 'browse_simstagram', 'take_selfie'],
+          matchingInteractionIds: ['brew_latte', 'browse_simstagram', 'take_selfie', 'strum_guitar'],
         },
       },
       {
@@ -763,9 +763,9 @@ export const CAREERS: CareerDef[] = [
         dailyTask: {
           id: 'bar_lead',
           label: 'Chat with regulars & brew',
-          hint: 'Brew Oat Latte or Chat with Friends',
+          hint: 'Brew Oat Latte, Chat with Friends, or Play Guitar',
           targetCount: 2,
-          matchingInteractionIds: ['brew_latte', 'call_friend', 'social_call_chat', 'social_text'],
+          matchingInteractionIds: ['brew_latte', 'call_friend', 'social_call_chat', 'social_text', 'strum_guitar', 'serenade_jam'],
         },
       },
       {
@@ -782,7 +782,7 @@ export const CAREERS: CareerDef[] = [
           label: 'Cup seasonal single-origin',
           hint: 'Brew Oat Latte or Bake Berry Pancakes',
           targetCount: 2,
-          matchingInteractionIds: ['brew_latte', 'bake_pancakes'],
+          matchingInteractionIds: ['brew_latte', 'bake_pancakes', 'avocado_toast'],
         },
       },
     ],
@@ -796,10 +796,10 @@ export const CAREERS: CareerDef[] = [
       },
       {
         id: 'wfh_bar_pep',
-        label: 'Rehearse tasting notes',
-        hint: 'Mirror Pep Talk or Practice Confidence',
+        label: 'Rehearse cafe vibe & notes',
+        hint: 'Mirror Pep Talk, Practice Confidence, or Play Guitar',
         targetCount: 1,
-        matchingInteractionIds: ['mirror_pep_talk', 'confidence_pose'],
+        matchingInteractionIds: ['mirror_pep_talk', 'confidence_pose', 'strum_guitar', 'serenade_jam'],
       },
     ],
     chanceCards: [

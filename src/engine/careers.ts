@@ -204,6 +204,7 @@ export function computeShiftPerformanceDelta(
   emotion: EmotionType,
   idealEmotion: EmotionType,
   dailyTaskComplete: boolean,
+  bonusMultiplier = 1,
 ): number {
   if (shiftDurationMinutes <= 0 || simMinutes <= 0) return 0;
   // A full normal shift yields ~40 perf points, letting engaged players earn promotions every ~2 shifts
@@ -213,7 +214,15 @@ export function computeShiftPerformanceDelta(
   let moodMult = 1.0;
   if (emotion === idealEmotion) {
     moodMult = 1.25;
-  } else if (emotion === 'happy' || emotion === 'inspired' || emotion === 'energized') {
+  } else if (
+    emotion === 'happy' ||
+    emotion === 'inspired' ||
+    emotion === 'energized' ||
+    emotion === 'focused' ||
+    emotion === 'confident' ||
+    emotion === 'playful' ||
+    emotion === 'flirty'
+  ) {
     moodMult = 1.12;
   } else if (emotion === 'uncomfortable' || emotion === 'tense' || emotion === 'exhausted') {
     moodMult = 0.72;
@@ -222,7 +231,7 @@ export function computeShiftPerformanceDelta(
   const dailyTaskMult = dailyTaskComplete ? 1.2 : 1.0;
   const toneMult = WORK_TONES[tone].perfMultiplier;
 
-  return baseFullShiftGain * fraction * moodMult * dailyTaskMult * toneMult;
+  return baseFullShiftGain * fraction * moodMult * dailyTaskMult * toneMult * bonusMultiplier;
 }
 
 export function createInitialCareerState(careerId: CareerTrackId, currentDay: number): SimCareerState {

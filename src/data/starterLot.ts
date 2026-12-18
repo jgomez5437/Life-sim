@@ -1,4 +1,11 @@
-import type { GameClock, PlacedObject, RoomDef, SimState, WallSegment } from '../types/game';
+import {
+  createInitialAspirationState,
+  createInitialLifetimeStats,
+  generateWants,
+} from '../engine/aspirations';
+import { upsertMoodlet } from '../engine/emotions';
+import { createInitialSkills } from '../engine/skills';
+import type { GameClock, PlacedObject, RoomDef, SimState, TraitId, WallSegment } from '../types/game';
 
 export const LOT_SIZE = 16;
 
@@ -187,10 +194,11 @@ export function createInitialClock(): GameClock {
 }
 
 export function createInitialSim(): SimState {
+  const initialTraits: TraitId[] = ['Creative', 'Foodie', 'Warmhearted'];
   return {
     id: 'sim_maya',
     name: 'Maya Lin',
-    traits: ['Creative', 'Foodie', 'Warmhearted'],
+    traits: initialTraits,
     appearance: {
       hairStyle: 'bun',
       skinColor: '#f0c4a6',
@@ -212,7 +220,21 @@ export function createInitialSim(): SimState {
       social: 68,
     },
     emotion: 'happy',
+    emotionIntensity: 'normal',
     emotionBoost: null,
+    moodlets: upsertMoodlet([], 'well_rested', 8 * 60, 180),
+    skills: createInitialSkills(1, 0),
+    rewardTraits: [],
+    satisfactionPoints: 0,
+    aspiration: createInitialAspirationState('master_chef'),
+    wants: generateWants(
+      { emotion: 'happy', traits: initialTraits, placedObjects: STARTER_OBJECTS },
+      [],
+      1,
+    ),
+    royalties: [],
+    lastRoyaltyDay: 1,
+    lifetimeStats: createInitialLifetimeStats(),
     pose: 'idle',
     activeObjectId: null,
     activeProp: null,
